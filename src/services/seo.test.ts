@@ -80,6 +80,12 @@ test("every content page kind has a title with its intent first and the brand wh
   // An interview experience is titled as it is searched: company, role, then the year and how they came in.
   assert.equal(titles.experience("Amazon", "SDE Intern", 2025, "Off Campus"), "Amazon SDE Intern Interview Experience (2025, Off Campus)");
   assert.equal(titles.experience("Zoho", "MTS", 2026, null), "Zoho MTS Interview Experience (2026) — CodeKairo");
+  // Too long for 60: the channel goes, then the year, and the role only when nothing else fits.
+  assert.equal(titles.experience("Goldman Sachs", "Summer Analyst", 2025, "Off Campus"), "Goldman Sachs Summer Analyst Interview Experience (2025)");
+  assert.equal(
+    titles.experience("Intercontinental Exchange", "Full Stack Software Engineer", 2025, "Off Campus"),
+    "Intercontinental Exchange Interview Experience (2025)",
+  );
 });
 
 test("a track's description fits a results page and the SPA's copy of it", () => {

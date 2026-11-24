@@ -340,8 +340,17 @@ export const titles = {
   // "amazon sde intern interview experience": the query, word for word,
   // with the year and how the candidate came in, so two accounts of one
   // company's role never share a title. `channel` is the words, or null.
+  // Fitted since 2026-11-24: a long company and role ran to 94 characters
+  // ("Intercontinental Exchange Full Stack Software Engineer …") and Bing's
+  // Site Scan filed it under "Title too long"; the channel goes first, then
+  // the year, and only a name too long for both drops the role.
   experience: (company: string, role: string, year: number, channel: string | null) =>
-    branded(`${company} ${role} Interview Experience (${year}${channel ? `, ${channel}` : ""})`),
+    fitted(
+      `${company} ${role} Interview Experience (${year}${channel ? `, ${channel}` : ""})`,
+      `${company} ${role} Interview Experience (${year})`,
+      `${company} ${role} Interview Experience`,
+      `${company} Interview Experience (${year})`,
+    ),
 };
 
 /**
