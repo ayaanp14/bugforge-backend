@@ -2634,12 +2634,18 @@ function escapeXml(s: string): string {
 }
 
 /**
- * When every problem page last changed in substance: 2026-10-09, the lead
- * sentence, the editorial-led description, the hints and the Java/C++
- * solutions (lib/problem-intro) — and, rendered, a visitor's hints and
- * editorial under the statement. The problems sitemap's lastmod floor.
+ * When every problem page last changed in substance, the problems sitemap's
+ * lastmod floor. 2026-10-09: the lead sentence, the editorial-led
+ * description, the hints and the Java/C++ solutions (lib/problem-intro) —
+ * and, rendered, a visitor's hints and editorial under the statement.
+ * 2026-11-14: every title and description rewritten to say what the page
+ * offers (2ba9ed8). Bumped 2026-11-24 because ten days later Google had
+ * re-crawled 18 of 710 problem pages that had search impressions; with the
+ * floor still at 10-09 the sitemap said nothing had changed. Bump it only
+ * when every problem page changes, never for a seed or a deploy — a lastmod
+ * that moves when nothing did teaches a crawler to ignore it.
  */
-const PROBLEM_PAGES_REVISED = new Date("2026-10-09T00:00:00Z");
+const PROBLEM_PAGES_REVISED = new Date("2026-11-14T00:00:00Z");
 
 /**
  * When every aptitude question page last changed in substance: 2026-11-17,
