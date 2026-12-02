@@ -23,6 +23,7 @@ import simulationsRouter from "./routes/simulations.js";
 import companiesRouter from "./routes/companies.js";
 import cohortsRouter from "./routes/cohorts.js";
 import { recoverSubmissionAnalyses } from "./services/submission-analysis.js";
+import { startSemanticIndex } from "./services/semantic-index.js";
 import { recoverBugCoach } from "./services/bug-coach.js";
 import pushRouter from "./routes/push.js";
 import usersRouter from "./routes/users.js";
@@ -1271,6 +1272,9 @@ httpServer.listen(PORT, () => {
   void recoverAnalyses();
   void recoverSubmissionAnalyses();
   void recoverBugCoach();
+  // Meaning-based search and the assistant's page lookup (services/semantic-index):
+  // built in the background; until it is, both answer by words alone.
+  startSemanticIndex();
   console.log(`🚀 Backend & WebSocket running on port: ${PORT}`);
   console.log(`   Auth:   POST /api/auth/login`);
   console.log(`   Me:     GET /api/me`);

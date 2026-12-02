@@ -3041,3 +3041,18 @@ model IndexNowPing {
   lastmod String   @db.VarChar(10)
   sentAt  DateTime @default(now())
 }
+
+/// One text's embedding, keyed by sha256(model id + "\n" + text) — lib/embeddings
+/// MODEL_ID and services/semantic-index. A cache, not a record: any row can be
+/// deleted and is recomputed on the next index build; a changed page or a new
+/// model simply hashes to a new key. Kept so a deploy re-embeds only what
+/// changed (~1,600 problems and ~1,000 page sections take minutes of one CPU
+/// otherwise). `usedAt` lets a build prune keys no page hashes to any more.
+model EmbeddingCache {
+  hash      String   @id @db.Char(64)
+  /// Float32, little-endian, lib/embeddings DIMENSIONS long (1,536 bytes).
+  vector    Bytes    @db.Blob
+  usedAt    DateTime @default(now())
+
+  @@index([usedAt])
+}

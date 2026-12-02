@@ -18,8 +18,13 @@ prisma/migrations
 prisma/*.bak.prisma
 
 # Content pipelines are run from a workstation against the database, never
-# from inside the API image.
+# from inside the API image. The embedding model's fetcher is the exception:
+# the build stage runs it (Dockerfile).
 scripts
+!scripts/fetch-embedding-model.mjs
+
+# A local copy of the model; the build fetches its own, checked by sha256.
+models
 
 # Colocated tests are not part of the runtime.
 src/**/*.test.ts

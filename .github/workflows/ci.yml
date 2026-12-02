@@ -29,6 +29,10 @@ jobs:
       JOBS_DISABLED: "true"
       # No git hooks on a CI checkout.
       HUSKY: "0"
+      # onnxruntime-node's postinstall downloads the CUDA provider on
+      # linux/x64; nothing uses it (lib/embeddings.ts runs on the CPU). Also
+      # in .npmrc, which npm warns it will stop reading.
+      ONNXRUNTIME_NODE_INSTALL: skip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

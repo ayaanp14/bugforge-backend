@@ -2,7 +2,9 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { cachedShared } from "../lib/cache.js";
 import { correctSearch, parseSearch, rankSearch, searchVocabulary, type ParsedSearch, type SearchVocabulary, type TextHit } from "../lib/problem-search.js";
+import { blendSemantic, isDescriptive } from "../lib/semantic.js";
 import { getCatalogue, type CatalogueRow } from "./dashboard.js";
+import { problemScores } from "./semantic-index.js";
 
 /**
  * GET /api/problems?search= — the published problems a query matches, best
@@ -21,9 +23,14 @@ import { getCatalogue, type CatalogueRow } from "./dashboard.js";
  * ~2 ms for the commonest term; the `LIKE '%q%'` it replaces read the
  * statements of every published row in turn when the term was rare.
  *
- * Shaped for what comes next: a semantic (embedding) lookup would be one
- * more source of per-row evidence beside `textHits`, folded into the same
- * rank — not a second endpoint.
+ * Meaning (since 2026-12-03): a query of three or more content words is
+ * also compared, by embedding, with every problem (services/semantic-index,
+ * a model on the API's own CPU), and when its words were not firm the
+ * problems it plainly describes lead the answer (lib/semantic
+ * `blendSemantic`) — "pair of numbers in a sorted array that add up to
+ * target" finds Two Sum II, which no word of it names. It runs beside the
+ * word lookup, not after it, and answers null (words alone) while the index
+ * is building or the model is busy.
  */
 
 /** Seconds a term set's full-text answer is kept; the catalogue itself refreshes every 120 s. */
@@ -72,6 +79,8 @@ export interface ProblemSearchDeps {
   fulltext: (terms: readonly string[]) => Promise<TextRows>;
   /** Cache key prefix — bump the version when TextRows changes shape. */
   cacheKey?: string;
+  /** Every row's cosine against the query (services/semantic-index `problemScores`); absent or null = words only. */
+  semantic?: (query: string, catalogue: CatalogueRow[]) => Promise<Array<{ row: CatalogueRow; score: number }> | null>;
 }
 
 /**
@@ -124,10 +133,19 @@ export function createProblemSearch(deps: ProblemSearchDeps) {
    */
   return async function searchCatalogue(query: string): Promise<CatalogueRow[]> {
     const catalogue = await deps.catalogue();
+    // Started first, awaited last: the model's ~10 ms overlaps the word lookup's.
+    const meaning = deps.semantic && isDescriptive(query) ? deps.semantic(query, catalogue).catch(() => null) : null;
+    const { rows, firm } = await byWords(query, catalogue);
+    if (!meaning || firm) return rows;
+    return blendSemantic(rows, (await meaning) ?? [], false);
+  };
+
+  /** The word-based answer (titles, tags, numbers, statements, typos corrected), and whether it was firm. */
+  async function byWords(query: string, catalogue: CatalogueRow[]): Promise<{ rows: CatalogueRow[]; firm: boolean }> {
     const vocab = vocabularyOf(catalogue);
     const parsed = parseSearch(query, vocab);
     const asTyped = rankSearch(catalogue, parsed, await textHits(parsed));
-    if (asTyped.firm) return asTyped.rows;
+    if (asTyped.firm) return asTyped;
     // No problem has every word in its title or tags: try again with the
     // typos corrected ("tow sum"). The correction wins when it is firm, or
     // when it is merely complete where the query as typed was not — so
@@ -136,11 +154,11 @@ export function createProblemSearch(deps: ProblemSearchDeps) {
     // terms' own (cached) full-text read; correctSearch returns null at once
     // when every word is one titles or tags use, which is the common case.
     const corrected = correctSearch(query, catalogue);
-    if (!corrected) return asTyped.rows;
+    if (!corrected) return asTyped;
     const reparsed = parseSearch(corrected, vocab);
     const fixed = rankSearch(catalogue, reparsed, await textHits(reparsed));
-    return fixed.firm || (fixed.complete && !asTyped.complete) ? fixed.rows : asTyped.rows;
-  };
+    return fixed.firm || (fixed.complete && !asTyped.complete) ? fixed : asTyped;
+  }
 }
 
-export const searchCatalogue = createProblemSearch({ catalogue: getCatalogue, fulltext: fulltextRows });
+export const searchCatalogue = createProblemSearch({ catalogue: getCatalogue, fulltext: fulltextRows, semantic: problemScores });

@@ -36,10 +36,23 @@ RUN npm run build
 # generated client where the runtime expects it.
 RUN npm prune --omit=dev
 
+# onnxruntime-node (lib/embeddings.ts) ships CPU binaries for every OS and
+# CPU, ~300 MB; only this image's platform is ever loaded (~25 MB on arm64).
+RUN cd node_modules/onnxruntime-node/bin/napi-v6 \
+ && find . -mindepth 2 -maxdepth 2 -type d ! -path "./linux/$(node -p process.arch)" -exec rm -rf {} + \
+ && find . -mindepth 1 -maxdepth 1 -type d ! -name linux -exec rm -rf {} +
+
+# The embedding model, pinned by revision and sha256 (the script says why
+# this model). Fetched here so the API never downloads anything at boot.
+COPY scripts/fetch-embedding-model.mjs ./scripts/
+RUN node scripts/fetch-embedding-model.mjs
+
 
 FROM node:22-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
+# onnxruntime-node's built-in Microsoft telemetry, off (lib/embeddings.ts says why; it sets this too).
+ENV ORT_DISABLE_TELEMETRY=1
 
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
@@ -49,6 +62,10 @@ COPY package.json ./
 # services/assistant.ts reads ../../content/handbook.md relative to its own
 # compiled path, so the handbook has to sit beside dist/, not inside it.
 COPY content ./content
+
+# lib/embeddings.ts reads ../../models/ relative to its compiled path, like
+# the handbook above.
+COPY --from=build /app/models ./models
 
 # Nothing is written to disk at runtime — a resume upload is parsed in memory
 # and never stored (see lib/resume-files.ts) — so the process needs no write

@@ -27,6 +27,7 @@ on:
       - "package-lock.json"
       - "tsconfig.json"
       - "Dockerfile"
+      - "scripts/fetch-embedding-model.mjs"
       - ".dockerignore"
       - ".github/workflows/build-image.yml"
   workflow_dispatch:
