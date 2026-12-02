@@ -320,16 +320,16 @@ instance (open 3306 to your IP only, briefly), or:
 docker compose run --rm --entrypoint sh api -c "npm i prisma --no-save && npx prisma db push"
 ```
 
-**Memory.** 2 GB with a 768 MB buffer pool and Node alongside is deliberate but
-not roomy. Watch it:
+**Memory.** Since 2026-12-03 the API runs on an EC2 **t4g.large** (8 GB),
+resized from a t4g.small (2 GB) where mysqld sat 862 MB deep in swap. The
+buffer pool is 3 GB (`deploy/mysql.cnf`). The resize is paid from AWS credits
+that expire 2027-04-30. Moving back to a 2 GB type means setting the buffer
+pool back to 512M **first**: stop, `modify-instance-attribute --instance-type`,
+start; the Elastic IP and the volume stay. Watch it:
 
 ```bash
 free -h && docker stats --no-stream
 ```
-
-If MySQL is being OOM-killed, lower `innodb_buffer_pool_size` in
-`deploy/mysql.cnf` before reaching for a bigger bundle — `medium_3_1` doubles
-the bill to $24/month and would outrun the credits.
 
 ## What this does not do
 
