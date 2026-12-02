@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prettyLabel } from "../lib/interview-labels.js";
 import { RESUME_ROUND, resumeSection } from "../lib/resume-interview.js";
+import { interviewGrounding, referenceFor } from "./interview-grounding.js";
 
 /**
  * The interview model layer.
@@ -402,6 +403,12 @@ export interface InterviewConfig {
    * it never changes within a round.
    */
   resume?: string | null;
+  /**
+   * The company the round is practised for (SavedInterview.company, a
+   * company simulation's round). The interviewer's brief then carries the
+   * company's process and members' accounts of it (services/interview-grounding).
+   */
+  company?: string | null;
 }
 
 export interface TranscriptTurn {
@@ -453,12 +460,15 @@ function resumeInput(config: InterviewConfig): InputItem[] {
  * The prefix, in the one order every call must use. Callers append their own
  * volatile tail; nothing here may vary between turns of a session.
  */
-function prefix(config: InterviewConfig, budget: number, transcript: TranscriptTurn[]): InputItem[] {
+function prefix(config: InterviewConfig, budget: number, transcript: TranscriptTurn[], grounding: string | null): InputItem[] {
   const input: InputItem[] = [
     { role: "system", content: RUBRIC },
     { role: "system", content: configBlock(config, budget) },
   ];
   input.push(...resumeInput(config));
+  // The company's process and members' accounts of its rounds (lib/interview-grounding):
+  // cached for two hours per company and round, so it holds still across the round's turns.
+  if (grounding) input.push({ role: "system", content: grounding });
 
   for (const turn of transcript) {
     input.push({ role: "assistant", content: turn.questionText });
@@ -897,7 +907,7 @@ export async function starterCodeIn(questionText: string, starterCode: string, f
 
 /** Opens the interview. No transcript yet, so the prefix is just rubric + config. */
 export async function openInterview(config: InterviewConfig, budget: number, wantsCode: boolean) {
-  const input = prefix(config, budget, []);
+  const input = prefix(config, budget, [], await interviewGrounding(config.company, config.roundId));
   input.push({ role: "user", content: "Begin the interview. Ask question 1." });
   const { parsed, usage } = await askQuestion(input, questionSchema(wantsCode), "first_turn");
   return { question: parsed.question as InterviewQuestion, usage };
@@ -921,14 +931,26 @@ export async function openInterview(config: InterviewConfig, budget: number, wan
  * The coupling is not lost, only moved — the question call is told to judge the
  * answer's strength itself, which is what the rubric already asks of it.
  */
-function turnPrompt(
+async function turnPrompt(
   config: InterviewConfig,
   budget: number,
   transcript: TranscriptTurn[],
   currentQuestion: string,
 ) {
-  const input = prefix(config, budget, transcript);
+  const input = prefix(config, budget, transcript, await interviewGrounding(config.company, config.roundId));
   input.push({ role: "assistant", content: currentQuestion });
+  return input;
+}
+
+/**
+ * Marking is grounded in the site's CS notes (since 2026-12-03): the
+ * sections closest to the question go in after the prefix, so the cached
+ * part is untouched, as the reference for the answer's facts
+ * (lib/interview-grounding `answerReference`). Nothing when no note is close.
+ */
+async function withReference(input: InputItem[], question: string): Promise<InputItem[]> {
+  const reference = await referenceFor(question);
+  if (reference) input.push({ role: "system", content: reference });
   return input;
 }
 
@@ -940,7 +962,7 @@ export async function evaluateAnswer(
   currentQuestion: string,
   answer: string,
 ) {
-  const input = turnPrompt(config, budget, transcript, currentQuestion);
+  const input = await withReference(await turnPrompt(config, budget, transcript, currentQuestion), currentQuestion);
   input.push({
     role: "user",
     content: `${answer}\n\n---\nScore that answer. Do not ask another question.`,
@@ -959,7 +981,7 @@ export async function askNextQuestion(
   questionNumber: number,
   wantsCode: boolean,
 ) {
-  const input = turnPrompt(config, budget, transcript, currentQuestion);
+  const input = await turnPrompt(config, budget, transcript, currentQuestion);
   input.push({
     role: "user",
     content:
@@ -995,7 +1017,7 @@ export async function prefetchQuestion(
   questionNumber: number,
   wantsCode: boolean,
 ) {
-  const input = prefix(config, budget, transcript);
+  const input = prefix(config, budget, transcript, await interviewGrounding(config.company, config.roundId));
   input.push({ role: "assistant", content: askedQuestion });
   input.push({
     role: "user",
@@ -1018,8 +1040,9 @@ export async function evaluateFinal(
   currentQuestion: string,
   answer: string,
 ) {
-  const input = prefix(config, budget, transcript);
+  const input = prefix(config, budget, transcript, await interviewGrounding(config.company, config.roundId));
   input.push({ role: "assistant", content: currentQuestion });
+  await withReference(input, currentQuestion);
   input.push({
     role: "user",
     content: `${answer}\n\n---\nThat was the final question. Score it. Do not ask another.`,

@@ -162,3 +162,30 @@ export function proseSections(markdown: string, maxChars = 1200, minChars = 120)
   });
   return out;
 }
+
+/**
+ * "Related problems" (services/problem-hubs `relatedProblems`) and the
+ * problem a failed submission recommends: the candidates closest in meaning
+ * to the problem on screen, with a little weight for what the tags already
+ * say — each shared topic adds `RELATED.perTopic` (up to three), the same
+ * difficulty `RELATED.sameDifficulty`. Small on purpose: two problems that
+ * ask the same thing are related whatever their tags, while the tags break
+ * the near-ties the model leaves between a topic's many problems.
+ */
+export const RELATED = { perTopic: 0.02, maxTopics: 3, sameDifficulty: 0.015 } as const;
+
+export interface RelatedCandidate<T> {
+  row: T;
+  /** Cosine with the problem on screen. */
+  score: number;
+  sharedTopics: number;
+  sameDifficulty: boolean;
+}
+
+export function relatedOrder<T>(candidates: ReadonlyArray<RelatedCandidate<T>>, limit: number): T[] {
+  return candidates
+    .map((c) => ({ row: c.row, rank: c.score + RELATED.perTopic * Math.min(c.sharedTopics, RELATED.maxTopics) + (c.sameDifficulty ? RELATED.sameDifficulty : 0) }))
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, limit)
+    .map((c) => c.row);
+}

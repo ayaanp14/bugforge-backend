@@ -22,6 +22,7 @@ import { simulationCoversRound } from "../services/simulations.js";
 import { voiceCredentialLimiter } from "../middleware/rate-limit.js";
 import { invalidateDashboard } from "../services/dashboard.js";
 import { solutionBrief } from "../lib/solution-interview.js";
+import { interviewGrounding } from "../services/interview-grounding.js";
 import {
   buildContext,
   realtimeProvider,
@@ -72,6 +73,8 @@ type Guarded = {
       resumeId: string | null;
       roleId: string;
       roundId: string;
+      /** A company simulation's round: the brief carries the company's process (services/interview-grounding). */
+      company: string | null;
       difficulty: string | null;
       experienceBand: string | null;
       interviewStyle: string | null;
@@ -102,6 +105,7 @@ const GUARD_SELECT = {
       resumeId: true,
       roleId: true,
       roundId: true,
+      company: true,
       difficulty: true,
       experienceBand: true,
       interviewStyle: true,
@@ -148,6 +152,7 @@ async function guard(
 function configFrom(template: Guarded["session"]["savedInterview"], resume: string | null = null): InterviewConfig {
   return {
     resume,
+    company: template.company,
     roleId: template.roleId,
     roundId: template.roundId,
     difficulty: template.difficulty ?? "medium",
@@ -374,7 +379,7 @@ router.post("/session/:sessionId/voice/session", requireAuth, voiceCredentialLim
     // Independent reads, one round trip: this runs on every connect and
     // every reconnect, when the candidate is waiting to hear a voice.
     const submissionId = session.savedInterview.submissionId;
-    const [asked, user, solved] = await Promise.all([
+    const [asked, user, solved, grounding] = await Promise.all([
       prisma.interviewEvent.findMany({
         where: { sessionId: session.id, type: "question_started" },
         orderBy: { sequence: "asc" },
@@ -390,6 +395,7 @@ router.post("/session/:sessionId/voice/session", requireAuth, voiceCredentialLim
       // again here, not only at /explain, since the setup row is the client's
       // to point at).
       solvedSubmission(submissionId, req.user.userId),
+      interviewGrounding(config.company, config.roundId),
     ]);
 
     const credential = await provider.createCredential(
@@ -405,6 +411,7 @@ router.post("/session/:sessionId/voice/session", requireAuth, voiceCredentialLim
         candidateName: user?.name ?? null,
         interviewer: interviewerFor(state.interviewer),
         openingLanguage: conversationLanguage(state.language),
+        grounding,
         solution: solved
           ? solutionBrief({
               title: solved.problem.title,

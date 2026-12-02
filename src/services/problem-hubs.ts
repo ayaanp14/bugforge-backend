@@ -22,6 +22,8 @@ import { lessonForHub } from "../lib/roadmap-lessons.js";
 import { simulationForCompany } from "../lib/simulations/index.js";
 import { prisma } from "../lib/prisma.js";
 import { cached } from "../lib/cache.js";
+import { relatedOrder } from "../lib/semantic.js";
+import { similarTo } from "./semantic-index.js";
 
 /**
  * The catalogue's hub pages, computed from the cached catalogue.
@@ -537,8 +539,30 @@ export async function hubsForTags(tags: string[]): Promise<{ topics: HubSummary[
  */
 export async function relatedProblems(slug: string, tags: string[], difficulty: string, limit = 6): Promise<HubProblem[]> {
   const topics = tags.filter((t) => !isCompanyTag(t));
-  const primaryHub = topics.map((t) => topicHubByTag(t)).find(Boolean);
   const catalogue = await getCatalogue();
+  // By meaning (since 2026-12-03): the problems that ask most nearly the same
+  // thing, the tags and difficulty breaking near-ties (lib/semantic
+  // `relatedOrder`). Before, this was the primary topic's problems in
+  // catalogue order — for "Two Sum", whatever Array problem was newest.
+  // Falls through to that while the index is building.
+  const self = catalogue.find((r) => r.slug === slug);
+  const scored = self ? similarTo(self.id, catalogue) : null;
+  if (scored && scored.length > 0) {
+    const mine = new Set(topics);
+    const ranked = relatedOrder(
+      scored.map(({ row, score }) => ({
+        row,
+        score,
+        sharedTopics: tagsOf(row).filter((t) => mine.has(t)).length,
+        sameDifficulty: row.difficulty === difficulty,
+      })),
+      limit * 2,
+    );
+    // Two problems under one title (the catalogue has a few) read as one listed twice.
+    const titles = new Set<string>([self!.title]);
+    return ranked.filter((r) => !titles.has(r.title) && (titles.add(r.title), true)).slice(0, limit).map(toHubProblem);
+  }
+  const primaryHub = topics.map((t) => topicHubByTag(t)).find(Boolean);
   const groups = groupByTag(catalogue);
   const pool =(primaryHub ? topicRows(primaryHub, groups, catalogue) : (groups.get(topics[0] ?? "") ?? [])).filter((r) => r.slug !== slug);
   if (pool.length === 0) return [];
@@ -549,3 +573,28 @@ export async function relatedProblems(slug: string, tags: string[], difficulty: 
 
 /** Every topic hub that has copy, for tests and the sitemap. */
 export const TOPIC_HUB_SLUGS: readonly string[] = TOPIC_HUBS.map((t) => t.slug);
+
+/**
+ * "Up next" after an accepted submit: the unsolved problem closest in
+ * meaning to this one (the same order as "Related problems", over the whole
+ * catalogue less what the account has solved). While the index is building,
+ * the first unsolved problem sharing a topic, else the first unsolved one —
+ * what the workbench used to pick in the browser from 60 unsolved rows.
+ */
+export function upNextFor(slug: string, catalogue: readonly CatalogueRow[], solved: ReadonlySet<string>): HubProblem | null {
+  const self = catalogue.find((r) => r.slug === slug);
+  if (!self) return null;
+  const open = catalogue.filter((r) => r.id !== self.id && !solved.has(r.id));
+  if (open.length === 0) return null;
+  const mine = new Set(tagsOf(self).filter((t) => !isCompanyTag(t)));
+  const scored = similarTo(self.id, open);
+  if (scored && scored.length > 0) {
+    const [best] = relatedOrder(
+      scored.map(({ row, score }) => ({ row, score, sharedTopics: tagsOf(row).filter((t) => mine.has(t)).length, sameDifficulty: row.difficulty === self.difficulty })),
+      1,
+    );
+    if (best) return toHubProblem(best);
+  }
+  const fallback = open.find((r) => tagsOf(r).some((t) => mine.has(t))) ?? open[0]!;
+  return toHubProblem(fallback);
+}

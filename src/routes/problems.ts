@@ -15,7 +15,7 @@ import { assignProblemNumbers } from "../lib/problem-numbers.js";
 import { isCompanyTag } from "../lib/companies.js";
 import { problemCanonicalSlug } from "../lib/problem-canonical.js";
 import { isJudgeLanguage } from "../lib/judge0.js";
-import { HUB_PAGE_SIZE, hubIndex, hubPage, hubProblems, hubProgress, hubsForTags, relatedProblems } from "../services/problem-hubs.js";
+import { HUB_PAGE_SIZE, hubIndex, hubPage, hubProblems, hubProgress, hubsForTags, relatedProblems, upNextFor } from "../services/problem-hubs.js";
 import { lessonsForTopics } from "../services/roadmap-lessons.js";
 import { forgetProblemSeo, problemSeoText } from "../services/seo.js";
 import { forgetJudgeSuite } from "../lib/test-suite-cache.js";
@@ -33,7 +33,8 @@ const router = Router();
  * neighbour on either side).
  */
 // v3: the payload carries the problem's `number` (2026-10-03).
-export const PROBLEM_KEY_PREFIX = "problem:v5:";
+// v6: `related` is ranked by meaning (services/problem-hubs relatedProblems, 2026-12-03).
+export const PROBLEM_KEY_PREFIX = "problem:v6:";
 const problemKey = (slug: string) => `${PROBLEM_KEY_PREFIX}${slug}`;
 
 /**
@@ -685,6 +686,15 @@ router.post("/:slug/engagement", requireAuth, async (req, res) => {
   }
   await recordEngagement(req.user!.userId, problemId, event as EngagementEvent);
   res.status(204).end();
+});
+
+// 2d. GET /api/problems/[slug]/up-next — the "Up next" offer after an accepted
+//     submit: the member's closest unsolved problem (services/problem-hubs
+//     upNextFor). Member-only and per account, so never browser- or shared-
+//     cached; one in-memory pass over the catalogue the process already holds.
+router.get("/:slug/up-next", requireAuth, async (req, res) => {
+  const state = await loadProblemState(req.user!.userId);
+  res.json({ problem: upNextFor(String(req.params.slug), state.catalogue, state.solved) });
 });
 
 // 3. POST /api/problems — Create new problem (Admin)

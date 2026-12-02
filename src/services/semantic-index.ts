@@ -251,3 +251,46 @@ export async function learningMatches(question: string): Promise<LearningMatch |
     .map(({ row }) => ({ slug: row.slug, title: row.title, difficulty: row.difficulty }));
   return { sections, problems };
 }
+
+/**
+ * `rows` scored by closeness in meaning to one problem (its stored vector —
+ * no model call), or null when the index has not seen that problem. Rows the
+ * index has not seen are left out.
+ */
+export function similarTo<T extends { id: string }>(problemId: string, rows: readonly T[]): Array<{ row: T; score: number }> | null {
+  const index = current;
+  const target = index?.problems.get(problemId);
+  if (!index || !target) return null;
+  const out: Array<{ row: T; score: number }> = [];
+  for (const row of rows) {
+    if (row.id === problemId) continue;
+    const v = index.problems.get(row.id);
+    if (v) out.push({ row, score: dot(target, v) });
+  }
+  return out;
+}
+
+/**
+ * The CS-note sections closest to `text` (a question an interviewer asked,
+ * a round's topics): at most `max`, at most one per note, at or above
+ * `minScore`. Null when the index or the model is unavailable. Used by the
+ * mock interviews (services/interview-grounding) — notes only, since a
+ * roadmap lesson teaches a technique rather than states the facts an
+ * interview answer is marked on.
+ */
+export async function noteSectionsFor(text: string, max = 2, minScore = 0.62): Promise<PageSection[] | null> {
+  const index = current;
+  if (!index) return null;
+  const q = await queryVector(text.slice(0, 500));
+  if (!q) return null;
+  const seen = new Set<string>();
+  const out: PageSection[] = [];
+  for (const { s, score } of index.sections.filter((s) => s.kind === "note").map((s) => ({ s, score: dot(q, s.vector) })).sort((a, b) => b.score - a.score)) {
+    if (score < minScore || out.length >= max) break;
+    if (seen.has(s.path)) continue;
+    seen.add(s.path);
+    const { vector: _vector, ...section } = s;
+    out.push(section);
+  }
+  return out;
+}

@@ -97,3 +97,20 @@ test("sections are cut at ## headings, long ones at sentence ends, empty ones dr
   assert.ok(longParts.length >= 3);
   for (const s of longParts) assert.ok(s.text.length <= 600 && s.text.endsWith("."));
 });
+
+test("related problems: meaning first, tags and difficulty break near-ties", async () => {
+  const { relatedOrder } = await import("./semantic.js");
+  const same = row("Two Sum II");
+  const tagged = row("3Sum");
+  const far = row("Valid Parentheses");
+  const out = relatedOrder(
+    [
+      { row: far, score: 0.6, sharedTopics: 3, sameDifficulty: true },
+      { row: tagged, score: 0.79, sharedTopics: 2, sameDifficulty: false },
+      { row: same, score: 0.8, sharedTopics: 0, sameDifficulty: false },
+    ],
+    2,
+  );
+  // 3Sum: 0.79 + 0.04 beats Two Sum II's 0.80; tags never lift an unrelated problem past a close one.
+  assert.deepEqual(out, [tagged, same]);
+});

@@ -489,6 +489,8 @@ function configFrom(
     interviewStyle: string | null;
     stackFocusIds: unknown;
     focusAreaIds: unknown;
+    /** A company simulation's round (services/interview-grounding briefs on it); absent on a partial select. */
+    company?: string | null;
   },
   language?: string | null,
   /** The session's frozen resume brief (MockInterviewSession.resumeBrief), for a Resume Deep Dive round. */
@@ -506,6 +508,7 @@ function configFrom(
   // Named in the prompt so the stub arrives in the language the editor opens in.
   config.language = language ?? languageFor(config);
   if (resume) config.resume = resume;
+  if (template.company) config.company = template.company;
   return config;
 }
 

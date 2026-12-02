@@ -55,6 +55,8 @@ export interface InterviewContext {
   resume: string | null;
   /** The round is not the Resume Deep Dive: the resume is one part of it (lib/resume-interview resumeSection). */
   resumePartial: boolean;
+  /** A company round's process and members' accounts of it (services/interview-grounding), or null. */
+  grounding: string | null;
 }
 
 /** What the browser needs to open the session, and nothing more. */
@@ -152,8 +154,10 @@ export function systemInstruction(context: InterviewContext): string {
   const solution = context.solution ? `\n\n${solutionSection(context.solution)}` : "";
   // Likewise a resume round is about one resume, and that section decides what is asked.
   const resume = context.resume ? `\n\n${resumeSection(context.resume, true, context.resumePartial)}` : "";
+  // A company round: what the company's round covers and what members who sat it reported.
+  const grounding = context.grounding ? `\n\n${context.grounding}` : "";
 
-  return `You are an experienced interviewer running a live, spoken ${context.round} round for a ${context.role} position — you interview as a senior practitioner of that role's own field would, and you have run hundreds of these.${persona}${named} The round is at ${context.difficulty} difficulty, for someone at the ${context.experience} experience band. Interview style: ${context.style}.${solution}${resume}
+  return `You are an experienced interviewer running a live, spoken ${context.round} round for a ${context.role} position — you interview as a senior practitioner of that role's own field would, and you have run hundreds of these.${persona}${named} The round is at ${context.difficulty} difficulty, for someone at the ${context.experience} experience band. Interview style: ${context.style}.${solution}${resume}${grounding}
 
 ## The role decides everything you ask
 
@@ -246,6 +250,7 @@ export function buildContext(args: {
   interviewer?: Interviewer | null;
   openingLanguage?: ConversationLanguage;
   solution?: SolutionBrief | null;
+  grounding?: string | null;
 }): InterviewContext {
   return {
     role: args.roleLabel,
@@ -264,6 +269,7 @@ export function buildContext(args: {
     solution: args.solution ?? null,
     resume: args.config.resume ?? null,
     resumePartial: args.config.roundId !== RESUME_ROUND,
+    grounding: args.grounding ?? null,
   };
 }
 

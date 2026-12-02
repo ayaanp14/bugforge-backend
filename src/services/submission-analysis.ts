@@ -14,6 +14,8 @@ import { todayContest } from "./daily-contest.js";
 import { findLiveDuelFor } from "../lib/duels.js";
 import { invalidateSkillProfile, skillProfileFor } from "./skill-profile.js";
 import { roadDefinition } from "./roadmap.js";
+import { getCatalogue } from "./dashboard.js";
+import { similarTo } from "./semantic-index.js";
 
 /**
  * "Why it failed" for every submission that was not accepted (the owner's
@@ -120,6 +122,12 @@ async function rankedReason(f: FailedSubmission): Promise<"contest" | "duel" | n
  * What to do next: the problem's weakest skill in the account's profile,
  * one other problem for it and its tutorial. Null when the problem's tags
  * name no measured skill.
+ *
+ * The problem: of the skill's best-fitting few (`recommendFor`, already at
+ * the account's level), the one closest in meaning to the problem that just
+ * failed (services/semantic-index, since 2026-12-03) — practice on the same
+ * kind of question, not merely the same tag. The fit order stands when the
+ * index cannot say.
  */
 async function recommendationFor(userId: string, slug: string, tags: readonly string[]): Promise<Recommendation | null> {
   const [profile, road] = await Promise.all([skillProfileFor(userId), roadDefinition().catch(() => null)]);
@@ -129,13 +137,29 @@ async function recommendationFor(userId: string, slug: string, tags: readonly st
     .sort((a, b) => a.score.mastery - b.score.mastery);
   const weakest = skills[0];
   if (!weakest) return null;
-  const next = recommendFor(weakest.node.key, profile.scored, profile.input, 4).find((r) => r.slug !== slug) ?? null;
+  const fits = recommendFor(weakest.node.key, profile.scored, profile.input, RECOMMEND_POOL).filter((r) => r.slug !== slug);
+  const next = (await closestOf(slug, fits)) ?? fits[0] ?? null;
   const lesson = weakest.node.key.startsWith("dsa:") ? lessonForHub(weakest.node.key.slice(4), road?.stages.map((s) => s.id) ?? []) : null;
   return {
     skill: { key: weakest.node.key, label: weakest.node.label, mastery: weakest.score.mastery },
     problem: next ? { slug: next.slug, title: next.title, difficulty: next.difficulty, href: next.href } : null,
     lesson: lesson ? { slug: lesson.slug, title: lesson.title, minutes: lesson.minutes } : null,
   };
+}
+
+/** Candidates the recommendation picks among: enough for a near match, few enough that each still fits the account's level. */
+const RECOMMEND_POOL = 6;
+
+/** The candidate closest in meaning to the problem `slug`; null when the index cannot compare them. */
+async function closestOf<T extends { slug: string }>(slug: string, candidates: readonly T[]): Promise<T | null> {
+  if (candidates.length < 2) return null;
+  const catalogue = await getCatalogue();
+  const idOf = new Map(catalogue.map((r) => [r.slug, r.id]));
+  const self = idOf.get(slug);
+  const rows = candidates.flatMap((c) => (idOf.has(c.slug) ? [{ id: idOf.get(c.slug)!, candidate: c }] : []));
+  const scored = self ? similarTo(self, rows) : null;
+  if (!scored || scored.length === 0) return null;
+  return scored.reduce((best, s) => (s.score > best.score ? s : best)).row.candidate;
 }
 
 /**
