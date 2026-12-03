@@ -41,10 +41,13 @@ Description=CodeKairo code judge (go-judge)
 After=docker.service network-online.target
 Requires=docker.service
 Wants=network-online.target
+# Never give up: a pull that fails (registry down, tag not yet published)
+# is retried for as long as it takes, not five times and then left dead.
+StartLimitIntervalSec=0
 
 [Service]
 Restart=always
-RestartSec=3
+RestartSec=5
 TimeoutStartSec=900
 ExecStartPre=/usr/local/sbin/judge-env
 ExecStartPre=-/usr/bin/docker rm -f judge

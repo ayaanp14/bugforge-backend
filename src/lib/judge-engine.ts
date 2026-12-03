@@ -182,7 +182,10 @@ const LANGUAGES: Record<string, LanguageSpec> = {
   typescript: {
     file: "Main.ts",
     compile: {
-      args: ["tsc", "--typeRoots", "/usr/local/lib/node_modules/@types", "--types", "node", "Main.ts"],
+      // --skipLibCheck: the program is still type-checked in full, but the
+      // lib and @types/node declarations are not re-checked on every compile
+      // — that was 13 of a compile's 17 CPU seconds with the judge busy.
+      args: ["tsc", "--skipLibCheck", "--typeRoots", "/usr/local/lib/node_modules/@types", "--types", "node", "Main.ts"],
       artefact: "Main.js",
       memoryMb: 1024,
       cpuSeconds: 45,

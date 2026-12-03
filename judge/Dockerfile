@@ -24,8 +24,8 @@
 # The commands themselves live in the API (src/lib/judge-languages.ts); this
 # image only provides the binaries.
 #
-# Every download is pinned by sha256 (Swift by its release GPG signature,
-# which is how swift.org publishes it). Built for linux/arm64 (production)
+# Every download is pinned by sha256 (Swift's digests taken from tarballs
+# whose release signatures were checked). Built for linux/arm64 (production)
 # and linux/amd64 (local development) by .github/workflows/judge-image.yml.
 
 FROM ubuntu:24.04 AS base
@@ -51,7 +51,7 @@ RUN curl -fsSL -o /tmp/ruby.tgz https://cache.ruby-lang.org/pub/ruby/3.1/ruby-3.
 # ── Downloads, each checked before it is unpacked.
 FROM base AS fetch
 ARG TARGETARCH
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils unzip gnupg \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils unzip \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /dl
 
@@ -89,16 +89,19 @@ RUN set -eu; \
     echo "${KOTLIN_SHA256}  kotlin.zip" | sha256sum -c -; \
     unzip -q kotlin.zip -d /out/opt
 
-# Swift: swift.org signs its tarballs rather than publishing digests.
+# Swift: swift.org signs its tarballs rather than publishing digests. These
+# digests are of tarballs whose signatures were checked against swift.org's
+# release key on 2026-12-03 ("Good signature from Swift 5.x Release Signing
+# Key") — pinned rather than re-verified per build because GitHub's runners
+# were served something other than the key file.
+ARG SWIFT_SHA256_amd64=e1a56752d80b2b759d9ccceae548bd8bdf21674c2b807b0a2738fdb0ba7034ef
+ARG SWIFT_SHA256_arm64=07778e12131f0d405923ff854ee289e49475803e4ca59a0e0e18f4a45fbc6145
 RUN set -eu; \
     dir="$( [ "$TARGETARCH" = arm64 ] && echo ubuntu2404-aarch64 || echo ubuntu2404 )"; \
     file="$( [ "$TARGETARCH" = arm64 ] && echo swift-5.10.1-RELEASE-ubuntu24.04-aarch64 || echo swift-5.10.1-RELEASE-ubuntu24.04 )"; \
+    sha="$( [ "$TARGETARCH" = arm64 ] && echo "$SWIFT_SHA256_arm64" || echo "$SWIFT_SHA256_amd64" )"; \
     curl -fsSL -o swift.tgz "https://download.swift.org/swift-5.10.1-release/${dir}/swift-5.10.1-RELEASE/${file}.tar.gz"; \
-    curl -fsSL -o swift.tgz.sig "https://download.swift.org/swift-5.10.1-release/${dir}/swift-5.10.1-RELEASE/${file}.tar.gz.sig"; \
-    curl -fsSL -o keys.asc https://www.swift.org/keys/all-keys.asc; \
-    export GNUPGHOME="$(mktemp -d)"; \
-    gpg --batch --quiet --import keys.asc; \
-    gpg --batch --verify swift.tgz.sig swift.tgz; \
+    echo "${sha}  swift.tgz" | sha256sum -c -; \
     mkdir -p /out/opt/swift && tar xzf swift.tgz -C /out/opt/swift --strip-components=1; \
     rm -rf swift.tgz; \
     cd /out/opt/swift/usr; \
