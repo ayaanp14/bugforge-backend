@@ -16,6 +16,8 @@ services:
     # go-judge creates namespaces and cgroups for every run; Docker allows
     # that only to a privileged container. The sandbox is go-judge's, inside.
     privileged: true
+    ulimits:
+      stack: -1
     shm_size: 512m
     ports:
       - "127.0.0.1:5050:5050"

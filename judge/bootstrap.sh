@@ -56,7 +56,12 @@ ExecStartPre=/bin/sh -c '/usr/bin/docker pull "$(cat /etc/codekairo-judge/image)
 # Docker allows only so. The boundary around a program is go-judge's sandbox
 # (backend/judge/mount.yaml); the boundary around the box is that it holds
 # nothing — no secret but this token, no route to the database.
-ExecStart=/bin/sh -c 'exec /usr/bin/docker run --rm --name judge --privileged --shm-size=1g \
+# --ulimit stack=-1:-1: Docker here caps a container's stack at 10 MB hard
+# (inherited from the host), and the sandbox, running as an unprivileged user,
+# cannot raise a run's stack past that — every run failed "setrlimit:
+# operation not permitted" until this was added. The per-run limit is the
+# engine's (src/lib/judge-engine.ts), never unlimited.
+ExecStart=/bin/sh -c 'exec /usr/bin/docker run --rm --name judge --privileged --shm-size=1g --ulimit stack=-1:-1 \
   --log-driver=journald -p 5050:5050 --env-file /etc/codekairo-judge/env \
   -e ES_PARALLELISM="$(nproc)" "$(cat /etc/codekairo-judge/image)"'
 ExecStop=/usr/bin/docker stop -t 10 judge
