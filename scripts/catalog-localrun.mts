@@ -146,7 +146,7 @@ const MAX_INT = 2147483647, MIN_INT = -2147483648;
 
 // ── Judge contract (wrapCode's parser and printer, as catalog-selfcheck) ──
 function parseArgs(rawInput: string): unknown[] {
-  const varRegex = /(?<![a-zA-Z_])([a-zA-Z_]\w*)\s*=/g; // as wrapCode (src/lib/judge0.ts)
+  const varRegex = /(?<![a-zA-Z_])([a-zA-Z_]\w*)\s*=/g; // as wrapCode (src/lib/judge-languages.ts)
   const matches: RegExpExecArray[] = [];
   let m: RegExpExecArray | null;
   while ((m = varRegex.exec(rawInput)) !== null) matches.push(m);
@@ -341,7 +341,7 @@ function lintEntry(spec: CatalogProblem, rep: Report) {
   if (!spec.description.includes("### Constraints")) fail("description has no Constraints section (use describe())");
   if (spec.examples.length < 2) fail("fewer than 2 visible examples");
   if (spec.hiddenCount !== undefined && (spec.hiddenCount < 100 || spec.hiddenCount > 5000)) fail(`hiddenCount ${spec.hiddenCount} outside 100..5000`);
-  // wrapCode (src/lib/judge0.ts) runs JavaScript and Python without the
+  // wrapCode (src/lib/judge-languages.ts) runs JavaScript and Python without the
   // generated driver: it calls the FIRST top-level function it finds, by these
   // exact patterns. A helper declared above the entry function would be the one
   // called — and the in-process run below calls funcName by name, so it would

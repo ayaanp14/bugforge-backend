@@ -11,8 +11,8 @@
  * track share a search title or description; --only narrows the per-module
  * report to those modules (the uniqueness check always covers everything). With
  * --run it also sends every exercise's reference solution through the real
- * program judge (src/lib/program-judge.ts, on STUDY_EXECUTOR — Paiza by
- * default) and requires ACCEPTED on every case: the one proof that the
+ * program judge (src/lib/program-judge.ts, on the judge at JUDGE_URL) and
+ * requires ACCEPTED on every case: the one proof that the
  * content compiles on the runtime a learner gets and that the expected
  * outputs are right (the SQL track runs on the local SQL engine instead —
  * lib/sql/program.ts — and takes milliseconds). Slow (a free engine, ~1 s a case) — run it on the

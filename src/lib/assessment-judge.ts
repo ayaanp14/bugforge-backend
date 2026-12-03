@@ -17,8 +17,8 @@ import { getJudgeProblem, getJudgeSuite, type JudgeProblem } from "./test-suite-
  * What one Run or Submit may hand the engine, the same bounds /api/run and
  * /api/submit apply. A sitting's Submit runs the whole ~5,000-case suite,
  * and without these one account could send hundreds a minute into the
- * single paced queue every judge on the site shares (lib/paiza.ts), 512 KB
- * of source apiece.
+ * judge every feature on the site shares (lib/judge-engine), 512 KB of
+ * source apiece.
  */
 export const MAX_CODE_CHARS = 65_536;
 

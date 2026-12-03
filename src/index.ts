@@ -24,6 +24,7 @@ import companiesRouter from "./routes/companies.js";
 import cohortsRouter from "./routes/cohorts.js";
 import { recoverSubmissionAnalyses } from "./services/submission-analysis.js";
 import { startSemanticIndex } from "./services/semantic-index.js";
+import { judgeVersion } from "./lib/judge-engine.js";
 import { recoverBugCoach } from "./services/bug-coach.js";
 import pushRouter from "./routes/push.js";
 import usersRouter from "./routes/users.js";
@@ -1275,6 +1276,13 @@ httpServer.listen(PORT, () => {
   // Meaning-based search and the assistant's page lookup (services/semantic-index):
   // built in the background; until it is, both answer by words alone.
   startSemanticIndex();
+  // Say at boot whether the code judge answers (lib/judge-engine): a wrong
+  // JUDGE_URL or token otherwise shows up only as the first member's 503.
+  void judgeVersion().then((version) =>
+    version
+      ? console.log(`[judge] reachable (go-judge ${version})`)
+      : console.error("[judge] NOT reachable at JUDGE_URL — every Run and Submit will answer 503 until it is"),
+  );
   console.log(`🚀 Backend & WebSocket running on port: ${PORT}`);
   console.log(`   Auth:   POST /api/auth/login`);
   console.log(`   Me:     GET /api/me`);

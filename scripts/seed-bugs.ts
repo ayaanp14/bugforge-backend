@@ -5,7 +5,7 @@
  *   npx tsx scripts/seed-bugs.ts --validate [--only "<title>"] [--wave N]
  *
  * --validate proves each challenge end-to-end through the real engine
- * (judge0 local / wandbox prod): the shipped BUGGY files must fail at least
+ * (the self-hosted judge, lib/judge-engine): the shipped BUGGY files must fail at least
  * one test, and the known-correct fixedFiles must pass every test.
  */
 

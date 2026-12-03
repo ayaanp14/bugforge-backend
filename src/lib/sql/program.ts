@@ -9,10 +9,10 @@ import type { ProgramCase, ProgramJudgeResult, ProgramRunResult, ProgramVerdict 
  * problems' engine (lib/sql/engine.ts, SQLite as WebAssembly on a worker
  * thread) instead of a remote one.
  *
- * Why not Paiza like the other four tracks: Paiza's MySQL would teach the
- * real server, but a study exercise is run on every keystroke of a "Run"
- * button by a learner who is told the answer is judged in a second, and the
- * remote engines are ~1 s a case on a good day — the local engine is
+ * Why not the code judge like the other tracks: a MySQL server would teach
+ * the real thing, but a study exercise is run on every press of a "Run"
+ * button by a learner who is told the answer is judged in a second, and a
+ * server round trip per case is slower than this — the local engine is
  * milliseconds and cannot go down. The MySQL spellings the course teaches
  * are covered by the same layer the SQL problems use (lib/sql/dialect.ts,
  * lib/sql/mysql-functions.ts), plus the few DDL/DML forms below.

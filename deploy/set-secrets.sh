@@ -86,6 +86,7 @@ ask NVIDIA_API_KEY        "written interviews + the site assistant (billable)"
 ask GEMINI_API_KEY        "voice interview tokens (billable)"
 ask CAMPAIGN_PASSWORD     "daily videos: the campaign page's password, same as its Worker's"
 ask VIDEO_RUNNER_SECRET   "daily videos: shared with the GitHub workflow; encrypts the YouTube token"
+ask JUDGE_TOKEN           "the code judge's bearer token: aws ssm get-parameter --name /codekairo/judge/token --with-decryption"
 ask GITHUB_DISPATCH_TOKEN "daily videos: fine-grained token, Actions write on bugforge-backend"
 ask YOUTUBE_CLIENT_ID     "daily videos: their own Google OAuth client"
 ask YOUTUBE_CLIENT_SECRET "daily videos: that client's secret"
@@ -115,10 +116,8 @@ ask_plain PLATFORM_SECRET    "KEEP THE CURRENT VALUE - changing it needs a match
 # ── settings corrected on the way across ────────────────────────────────
 # NODE_ENV was "development" on Railway, which is a production misconfiguration.
 put NODE_ENV production
-# Wandbox shut down on 2026-09-05, so "paiza,wandbox" had a dead fallback.
-# There is no Judge0 on this box, so Paiza is the whole chain.
-put EXECUTOR paiza
-put STUDY_EXECUTOR paiza
+# The code judge's private address (backend/judge/README.md); its token is asked above.
+put JUDGE_URL http://172.31.40.50:5050
 put EMAIL_VERIFICATION on
 put FRONTEND_URL https://codekairo.com
 put BATTLES_URL https://battles.codekairo.com

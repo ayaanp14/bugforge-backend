@@ -9,7 +9,7 @@
  *   npx tsx scripts/upgrade-problems.ts --validate [--only <slug>] [--lang <lang>]
  *       For every problem × language, renders the solution file and runs it
  *       against ALL of that problem's test cases through the configured
- *       executor (local Judge0 by default; EXECUTOR=wandbox works too).
+ *       judge at JUDGE_URL (lib/judge-engine).
  */
 
 import "dotenv/config";

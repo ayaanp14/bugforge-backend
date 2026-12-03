@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { checkStructSignature, isStructured, STRUCTURED_DRIVER_MARK, type StructSignature } from "./driver-structures.js";
 import { ALL_LANGUAGES, applyDriver, renderStub, type Signature } from "./driver-codegen.js";
-import { wrapCode } from "./judge0.js";
+import { wrapCode } from "./judge-languages.js";
 
 const plain: Signature = { funcName: "twoSum", params: [{ name: "nums", type: "int[]" }, { name: "target", type: "int" }], returns: "int[]" };
 const tree: Signature = { funcName: "invertTree", params: [{ name: "root", type: "TreeNode" }], returns: "TreeNode" };

@@ -13,7 +13,7 @@
  * report to those "<skill>-<level>" pools.
  *
  * --run executes every output-prediction (`run:`) question on the study
- * judge (STUDY_EXECUTOR, Paiza by default — ~1 s a question) and fails on any
+ * judge (the judge at JUDGE_URL) and fails on any
  * whose program does not print its keyed option. It is the gate for a pool.
  *
  * Both also take each test's written guide (content/skill-tests/<slug>.md,

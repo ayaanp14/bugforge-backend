@@ -1,0 +1,25 @@
+# The judge for local development — the same image production runs.
+#
+#   cd backend/judge && docker compose up -d        # pulls the published image
+#   docker compose up -d --build                    # or builds it from this folder
+#
+# The API finds it at JUDGE_URL (default http://localhost:5050). Locally it
+# runs without a token unless JUDGE_TOKEN is set in the shell or a .env here.
+#
+# On an x86 machine this is the amd64 build: everything matches production
+# except that C's plain `char` is signed here and unsigned on the Graviton
+# judge. Content gates that depend on it run against production's architecture.
+services:
+  judge:
+    image: ghcr.io/ayaanp14/codekairo-judge:latest
+    build: .
+    # go-judge creates namespaces and cgroups for every run; Docker allows
+    # that only to a privileged container. The sandbox is go-judge's, inside.
+    privileged: true
+    shm_size: 512m
+    ports:
+      - "127.0.0.1:5050:5050"
+    environment:
+      ES_AUTH_TOKEN: ${JUDGE_TOKEN:-}
+      ES_PARALLELISM: 4
+    restart: unless-stopped

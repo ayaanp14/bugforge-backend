@@ -15,7 +15,7 @@ describe("batch stdout decoding", () => {
     // What user code can print after its own BEGIN line before exiting: a
     // few hundred kilobytes that inflate far past anything a suite answers.
     const bomb = gzBlock(Buffer.alloc(MAX_DECODED_STDOUT_BYTES + 1024 * 1024));
-    assert.ok(bomb.length < 100_000, "the bomb fits under Paiza's stdout cap");
+    assert.ok(bomb.length < 100_000, "the bomb is ordinary-sized stdout");
     assert.equal(decodeBatchStdout(bomb), bomb);
   });
 

@@ -24,7 +24,7 @@
  * Every language — JavaScript and Python included, which elsewhere go through
  * wrapCode's signature-free harness — gets a complete program here, because
  * turning a parsed array into a TreeNode needs the signature. Those two carry
- * STRUCTURED_DRIVER_MARK so wrapCode (src/lib/judge0.ts) passes them through
+ * STRUCTURED_DRIVER_MARK so wrapCode (src/lib/judge-languages.ts) passes them through
  * untouched; user code can never contain it (containsReservedMarker).
  *
  * The node types follow each language's LeetCode definition (Rust's

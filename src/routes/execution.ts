@@ -2,7 +2,7 @@ import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../middleware/auth.js";
 import { executionLimiter } from "../middleware/rate-limit.js";
-import { LANGUAGE_MAP, isJudgeLanguage } from "../lib/judge0.js";
+import { isJudgeLanguage } from "../lib/judge-languages.js";
 // All test cases run in ONE engine execution (1 compile + 1 run) and are
 // judged server-side — see src/lib/batch-judge.ts.
 import { runBatch } from "../lib/batch-judge.js";
@@ -77,7 +77,7 @@ function readCustomCases(raw: unknown): CustomTestCase[] | null {
 async function fillExpectedOutputs(problem: JudgeProblem, cases: CustomTestCase[]): Promise<void> {
   const casesToGen = cases.filter((tc) => !tc.expectedOutput);
   if (casesToGen.length === 0) return;
-  if (!problem.referenceSolution || !problem.referenceLanguage || !LANGUAGE_MAP[problem.referenceLanguage]) return;
+  if (!problem.referenceSolution || !problem.referenceLanguage || !isJudgeLanguage(problem.referenceLanguage)) return;
   try {
     // Through the driver, as a submission goes: a plain signature's Python
     // comes back unchanged (wrapCode drives it), while a tree, list or design

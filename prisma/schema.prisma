@@ -2241,7 +2241,7 @@ model RoadmapStageProblem {
 /// (the roadmap pattern — authored in TypeScript and Markdown, reviewed
 /// there, served from these tables). `language` is the judge language its
 /// exercises run as; `runtime` names the toolchain the content targets
-/// ("OpenJDK 18 on Paiza"), because which features compile is content too.
+/// ("OpenJDK 18"), because which features compile is content too.
 model StudyTrack {
   id          String        @id @default(cuid())
   key         String        @unique @db.VarChar(40)

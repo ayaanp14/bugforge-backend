@@ -7,7 +7,7 @@
  *
  * The sentinel/marker strings must never occur in problem inputs or outputs.
  * Kept in sync with the generated drivers (src/lib/driver-codegen.ts) and
- * the wrapCode harnesses (src/lib/judge0.ts).
+ * the wrapCode harnesses (src/lib/judge-languages.ts).
  */
 
 import { gzipSync, gunzipSync } from "zlib";
@@ -62,7 +62,7 @@ export function isolateDriverOutput(stdout: string | null): { driver: string | n
 
 /**
  * Drivers self-report "STATS_MARKER <runtimeMs> <peakMemoryKb>" as their last
- * output line (engines like Wandbox report no time/memory of their own).
+ * output line: they time the cases alone, not the process start-up.
  * Extracts and strips that line; either value may be 0 when unmeasurable.
  */
 export function extractBatchStats(stdout: string | null): {
@@ -96,11 +96,10 @@ export const GZIP_OUTPUT_LANGS = new Set([
  * The most a gzipped block may inflate to. The block is whatever follows the
  * last BEGIN line, and the user's code can print that line itself and exit
  * before the driver does (process.exit, sys.exit, System.exit) — so the bytes
- * decoded here are attacker-chosen. Paiza returns up to 100,000 characters of
- * stdout, which as a deflate bomb is ~77 MB inflated, and a 5,000-case submit
- * runs several chunks at once on a 2 GB box that MySQL shares. An honest block
- * is a whole suite's answers: under a few megabytes even on Judge0, which runs
- * the suite in one go. Past the cap zlib refuses, the block stays raw, and the
+ * decoded here are attacker-chosen: 100,000 characters of stdout are ~77 MB
+ * inflated as a deflate bomb, and the judge returns up to 32 MB to an API that
+ * shares its box with MySQL. An honest block is a whole suite's answers: a few
+ * megabytes at most. Past the cap zlib refuses, the block stays raw, and the
  * cases are judged against base64 — a wrong answer, which it is.
  */
 export const MAX_DECODED_STDOUT_BYTES = 16 * 1024 * 1024;

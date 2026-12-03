@@ -4,7 +4,7 @@
  *
  *   node scripts/fix-py-typing.mjs scripts/catalog/arrays3.ts [...more files]
  *
- * Judge0 runs the solution verbatim, so an un-imported `List` is a NameError on
+ * The judge runs the solution verbatim, so an un-imported `List` is a NameError on
  * the very first case — this is the one systematic mistake worth automating.
  */
 import { readFileSync, writeFileSync } from "node:fs";

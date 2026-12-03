@@ -1,6 +1,6 @@
 /**
  * Bug-hunt judge: executes a multi-file project on the SAME engine path as
- * problems (runBatch → judge0 locally / wandbox in prod).
+ * problems (runBatch → the self-hosted judge, lib/judge-engine).
  *
  * Supported project languages: javascript, python, java.
  *
