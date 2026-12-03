@@ -23,6 +23,10 @@ INSTANCE_ID="${JUDGE_INSTANCE_ID:-$(aws ec2 describe-instances --region "$REGION
 # The token is read on the box from its own env file, never sent from here.
 read -r -d '' SCRIPT <<EOF || true
 set -e
+# Pull while the old judge is still serving, so the restart below is only
+# the container swap (~5 s), which the API rides out by retrying refused
+# connections (src/lib/judge-engine.ts RESTART_WINDOW_MS).
+docker pull -q "$IMAGE"
 echo "$IMAGE" > /etc/codekairo-judge/image
 systemctl restart codekairo-judge.service
 for i in \$(seq 1 120); do

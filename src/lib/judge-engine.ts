@@ -62,6 +62,10 @@ const ARTEFACT_CACHE_MAX = 500;
  * once) before the clock starts. Past it the judge is treated as down.
  */
 const QUEUE_SLACK_MS = 45_000;
+/** How long a refused or dropped connection is retried — a judge restart takes ~5 s once its image is pulled. */
+const RESTART_WINDOW_MS = 20_000;
+/** What fetch (undici) reports when the judge is restarting, as opposed to slow or broken. */
+const RESTART_ERRORS = new Set(["ECONNREFUSED", "ECONNRESET", "EPIPE", "UND_ERR_SOCKET", "UND_ERR_CLOSED"]);
 
 const BASE_ENV = ["PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/tmp", "TMPDIR=/tmp", "LANG=C.UTF-8", "LC_ALL=C.UTF-8"];
 
@@ -74,6 +78,21 @@ interface CompileStep {
   env?: string[];
   memoryMb: number;
   cpuSeconds: number;
+  /** A quicker way to the same artefact, using something the image prepared (see "Compiler shortcuts"). */
+  fast?: FastPath;
+}
+
+interface FastPath {
+  args: string[];
+  /**
+   * What the compiler says when the shortcut does not fit (a header built with
+   * other flags, a module the cache lacks): the plain compile then runs. A
+   * shortcut costs a slower compile when it fails, never a compile error the
+   * learner would read as theirs.
+   */
+  refused: RegExp;
+  /** Only for some programs; every program when unset. */
+  when?: (source: string, submission: ExecSubmission) => boolean;
 }
 
 interface LanguageSpec {
@@ -99,6 +118,66 @@ interface LanguageSpec {
   stack?: "default";
 }
 
+// ── Compiler shortcuts ───────────────────────────────────────────────
+//
+// Work the image does once (backend/judge/Dockerfile) so a compile does not
+// repeat it. Each was measured on the production judge on 2026-12-03 with
+// Two Sum's generated program, and none changes the program that comes out —
+// only how quickly the compiler starts and what it re-reads.
+const PREPARED = "/usr/local/lib/codekairo";
+
+// ── C++: the precompiled standard library ───────────────────────────
+//
+// Every C++ problem program opens with `#include <bits/stdc++.h>` (the
+// drivers in lib/driver-codegen and lib/driver-structures put it on line 1),
+// which under C++20 is 164,352 lines for a 100-line program: 2.2 of a Two Sum
+// compile's 2.8 CPU seconds were spent parsing it, measured on the judge on
+// 2026-12-03. The image parses it once (backend/judge/Dockerfile) with these
+// exact flags; -include-pch then loads that instead — 2.8 s → 1.2 s.
+//
+// Only for a program whose first line is that include: the header then comes
+// first either way, so nothing about the program changes, not even its line
+// numbers. A whole program written by a learner (raw: study plans, the online
+// compiler) is left alone — it chose its own headers, and handing it the
+// entire library could clash with its own names.
+const CPP_PCH = `${PREPARED}/stdc++.h.pch`;
+const STDCPP_FIRST = /^(?:\s*(?:\/\/[^\n]*)?\n)*\s*#include\s*<bits\/stdc\+\+\.h>/;
+/** What clang says when a PCH does not fit (other flags, a changed header). */
+const PCH_REFUSED = /precompiled header|\.pch\b|PCH file/i;
+export function usesPch(language: string, submission: ExecSubmission, source: string): boolean {
+  return language === "cpp" && !submission.raw && STDCPP_FIRST.test(source);
+}
+
+function withPch(args: string[]): string[] {
+  // clang++-18 -std=c++20 -O2 -include-pch <pch> -o Main Main.cpp
+  return [...args.slice(0, 3), "-include-pch", CPP_PCH, ...args.slice(3)];
+}
+
+/**
+ * javac and kotlinc are JVM programs that load the same few thousand classes
+ * on every start: C1-only JIT and the serial GC suit a process that lives a
+ * few seconds, and a class-data-sharing archive of the compiler's classes
+ * (the image makes it by compiling judge/warmup once, with these flags) skips
+ * loading them — javac 517 → 298 ms, kotlinc 4.0 → 3.1 s. A JVM that cannot
+ * use an archive ignores it (-Xshare:auto), and -Xlog:disable keeps it from
+ * saying so in the compiler's output. These are the compiler's own JVM flags;
+ * the program runs with JVM_RUN_FLAGS, unchanged.
+ */
+const JVM_COMPILE_FLAGS = ["-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-Xshare:auto", "-Xlog:disable"];
+const javacFlags = [...JVM_COMPILE_FLAGS, `-XX:SharedArchiveFile=${PREPARED}/javac.jsa`].map((flag) => `-J${flag}`).join(" ");
+const KOTLINC_JAVA_OPTS = [...JVM_COMPILE_FLAGS, "-Xmx1g", "-Xss4m", `-XX:SharedArchiveFile=${PREPARED}/kotlinc.jsa`].join(" ");
+/** The Kotlin runtime a program runs against, so the compile need not pack it into every jar (−0.5 s). */
+const KOTLIN_CLASSPATH = ["kotlin-stdlib", "kotlin-stdlib-jdk7", "kotlin-stdlib-jdk8", "kotlin-reflect"].map((jar) => `/opt/kotlinc/lib/${jar}.jar`).join(":");
+
+/**
+ * swiftc rebuilt the Foundation and Glibc clang modules into an empty cache
+ * on every compile; the image's warm one, read-only, cut 1.58 → 1.10 s. A
+ * program importing something the cache lacks cannot write it there, and
+ * compiles again with its own.
+ */
+const SWIFT_CACHE = `${PREPARED}/swift-module-cache`;
+const SWIFT_CACHE_REFUSED = /module cache|read-only file system|unable to open output|could not build (?:Objective-C |C )?module|failed to build module|permission denied/i;
+
 /**
  * How each language is compiled and run. The toolchains and their versions
  * are backend/judge/Dockerfile's; the flags are the ones Paiza used, probed
@@ -115,7 +194,17 @@ const LANGUAGES: Record<string, LanguageSpec> = {
   },
   cpp: {
     file: "Main.cpp",
-    compile: { args: ["clang++-18", "-std=c++20", "-O2", "-o", "Main", "Main.cpp"], artefact: "Main", memoryMb: 1536, cpuSeconds: 45 },
+    compile: {
+      args: ["clang++-18", "-std=c++20", "-O2", "-o", "Main", "Main.cpp"],
+      artefact: "Main",
+      memoryMb: 1536,
+      cpuSeconds: 45,
+      fast: {
+        args: withPch(["clang++-18", "-std=c++20", "-O2", "-o", "Main", "Main.cpp"]),
+        refused: PCH_REFUSED,
+        when: (source, submission) => usesPch("cpp", submission, source),
+      },
+    },
     run: ["./Main"],
     memoryFloorMb: 512,
   },
@@ -126,7 +215,7 @@ const LANGUAGES: Record<string, LanguageSpec> = {
     compile: {
       // The files themselves, not "." — the run unpacks as an unprivileged
       // user, who may not touch the working directory's own timestamp.
-      args: ["/bin/sh", "-c", "javac -encoding UTF-8 -d classes Main.java && cd classes && tar -cf ../Main.tar *"],
+      args: ["/bin/sh", "-c", `javac ${javacFlags} -encoding UTF-8 -d classes Main.java && cd classes && tar -cf ../Main.tar *`],
       artefact: "Main.tar",
       memoryMb: 1536,
       cpuSeconds: 45,
@@ -136,14 +225,21 @@ const LANGUAGES: Record<string, LanguageSpec> = {
   },
   kotlin: {
     file: "Main.kt",
+    // The jar holds only the program; the run puts the Kotlin runtime on the
+    // classpath, and names the main class kotlinc wrote into the manifest
+    // (MainKt for a top-level main, or an object's @JvmStatic one).
     compile: {
-      args: ["kotlinc", "Main.kt", "-include-runtime", "-d", "Main.jar"],
-      artefact: "Main.jar",
-      env: ["JAVA_HOME=/opt/java/openjdk"],
+      args: [
+        "/bin/sh",
+        "-c",
+        "kotlinc Main.kt -d Main.jar && unzip -p Main.jar META-INF/MANIFEST.MF | sed -n 's/^Main-Class: *//p' | tr -d '\\r' > MainClass && tar -cf Main.tar Main.jar MainClass",
+      ],
+      artefact: "Main.tar",
+      env: ["JAVA_HOME=/opt/java/openjdk", `JAVA_OPTS=${KOTLINC_JAVA_OPTS}`],
       memoryMb: 2048,
       cpuSeconds: 90,
     },
-    run: ["java", ...JVM_RUN_FLAGS, "-jar", "Main.jar"],
+    run: ["/bin/sh", "-c", `tar -xmf Main.tar && exec java ${JVM_RUN_FLAGS.join(" ")} -cp Main.jar:${KOTLIN_CLASSPATH} "$(cat MainClass)"`],
     memoryFloorMb: 1024,
   },
   csharp: {
@@ -179,6 +275,7 @@ const LANGUAGES: Record<string, LanguageSpec> = {
       artefact: "Main",
       memoryMb: 2048,
       cpuSeconds: 90,
+      fast: { args: ["swiftc", "-O", "-module-cache-path", SWIFT_CACHE, "-o", "Main", "Main.swift"], refused: SWIFT_CACHE_REFUSED },
     },
     run: ["./Main"],
     memoryFloorMb: 512,
@@ -250,20 +347,21 @@ async function post(cmd: GoJudgeCmd): Promise<GoJudgeResult> {
 
   let response: Response | undefined;
   let lastError: unknown;
-  // One retry, and only for a refused or reset connection — the server
-  // restarting under a deploy. A timeout is never retried: the program may
-  // well have run, and a second copy would only queue behind it.
-  for (let attempt = 0; attempt < 2 && !response; attempt++) {
+  // A judge restarting (a deploy, a crash the unit recovers) refuses or drops
+  // connections for a few seconds. Those are retried for up to
+  // RESTART_WINDOW_MS, so a deploy shows as a short wait rather than "the
+  // judge is down" — safe because a run is pure: running a program again only
+  // repeats its output. A timeout is never retried: the program may well be
+  // running, and a second copy would only queue behind it.
+  const giveUpAt = Date.now() + RESTART_WINDOW_MS;
+  for (let attempt = 0; !response; attempt++) {
     try {
       response = await fetch(`${JUDGE_URL}/run`, { method: "POST", headers, body, signal: AbortSignal.timeout(timeoutMs) });
     } catch (err) {
       lastError = err;
-      const code = (err as { cause?: { code?: string } })?.cause?.code;
-      if (attempt === 0 && (code === "ECONNREFUSED" || code === "ECONNRESET")) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        continue;
-      }
-      break;
+      const code = (err as { cause?: { code?: string } })?.cause?.code ?? "";
+      if (!RESTART_ERRORS.has(code) || Date.now() >= giveUpAt) break;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(2000, 250 * 2 ** Math.min(attempt, 3))));
     }
   }
   if (!response) {
@@ -340,53 +438,29 @@ async function compileFresh(spec: LanguageSpec, step: CompileStep, source: strin
   return { ok: true, fileId };
 }
 
-// ── C++: the precompiled standard library ───────────────────────────
-//
-// Every C++ problem program opens with `#include <bits/stdc++.h>` (the
-// drivers in lib/driver-codegen and lib/driver-structures put it on line 1),
-// which under C++20 is 164,352 lines for a 100-line program: 2.2 of a Two Sum
-// compile's 2.8 CPU seconds were spent parsing it, measured on the judge on
-// 2026-12-03. The image parses it once (backend/judge/Dockerfile) with these
-// exact flags; -include-pch then loads that instead — 2.8 s → 1.2 s.
-//
-// Only for a program whose first line is that include: the header then comes
-// first either way, so nothing about the program changes, not even its line
-// numbers. A whole program written by a learner (raw: study plans, the online
-// compiler) is left alone — it chose its own headers, and handing it the
-// entire library could clash with its own names.
-const CPP_PCH = "/usr/local/lib/codekairo/stdc++.h.pch";
-const STDCPP_FIRST = /^(?:\s*(?:\/\/[^\n]*)?\n)*\s*#include\s*<bits\/stdc\+\+\.h>/;
-/** What clang says when a PCH does not fit (other flags, a changed header). */
-const PCH_REFUSED = /precompiled header|\.pch\b|PCH file/i;
-let pchRefusalLogged = false;
-
-export function usesPch(language: string, submission: ExecSubmission, source: string): boolean {
-  return language === "cpp" && !submission.raw && STDCPP_FIRST.test(source);
+function artefactKey(language: string, source: string, fast: boolean): string {
+  return createHash("sha256").update(language).update(fast ? "\0fast\0" : "\0").update(source).digest("hex");
 }
 
-function withPch(args: string[]): string[] {
-  // clang++-18 -std=c++20 -O2 -include-pch <pch> -o Main Main.cpp
-  return [...args.slice(0, 3), "-include-pch", CPP_PCH, ...args.slice(3)];
+function takesFastPath(step: CompileStep, source: string, submission: ExecSubmission): boolean {
+  return Boolean(step.fast && (!step.fast.when || step.fast.when(source, submission)));
 }
 
-function artefactKey(language: string, source: string, pch: boolean): string {
-  return createHash("sha256").update(language).update(pch ? "\0pch\0" : "\0").update(source).digest("hex");
-}
+const refusalLogged = new Set<string>();
 
-function compile(language: string, spec: LanguageSpec, step: CompileStep, source: string, pch: boolean): Promise<Compiled> {
-  const key = artefactKey(language, source, pch);
+function compile(language: string, spec: LanguageSpec, step: CompileStep, source: string, fast: boolean): Promise<Compiled> {
+  const key = artefactKey(language, source, fast);
   const known = artefacts.get(key);
   if (known && Date.now() - known.at < ARTEFACT_TTL_MS) return Promise.resolve({ ok: true, fileId: known.fileId });
   const pending = compiling.get(key);
   if (pending) return pending;
-  const job = compileFresh(spec, step, source, pch ? withPch(step.args) : step.args)
+  const shortcut = fast ? step.fast : undefined;
+  const job = compileFresh(spec, step, source, shortcut ? shortcut.args : step.args)
     .then((compiled) => {
-      // A header that no longer fits the flags must cost a slower compile,
-      // never a compile error the learner would read as theirs.
-      if (pch && !compiled.ok && PCH_REFUSED.test(compiled.output)) {
-        if (!pchRefusalLogged) {
-          pchRefusalLogged = true;
-          console.warn(`[judge] the precompiled C++ header was refused; compiling without it — rebuild the judge image. ${compiled.output.slice(0, 200)}`);
+      if (shortcut && !compiled.ok && shortcut.refused.test(compiled.output)) {
+        if (!refusalLogged.has(language)) {
+          refusalLogged.add(language);
+          console.warn(`[judge] the ${language} compile shortcut was refused; compiling without it. ${compiled.output.slice(0, 200)}`);
         }
         return compileFresh(spec, step, source, step.args);
       }
@@ -492,9 +566,9 @@ export async function runCode(submission: ExecSubmission, language: string): Pro
     return toResult(result, submission);
   }
 
-  const pch = usesPch(language, submission, source);
+  const fast = takesFastPath(spec.compile, source, submission);
   for (let attempt = 0; ; attempt++) {
-    const compiled = await compile(language, spec, spec.compile, source, pch);
+    const compiled = await compile(language, spec, spec.compile, source, fast);
     if (!compiled.ok) return compileError(compiled.output);
     let result: GoJudgeResult;
     try {
@@ -508,14 +582,14 @@ export async function runCode(submission: ExecSubmission, language: string): Pro
     } catch (err) {
       if (!(err instanceof ArtefactGone)) throw err;
       if (attempt > 0) throw new ExecutionEngineError("judge", "a freshly compiled program vanished from the judge's file store");
-      artefacts.delete(artefactKey(language, source, pch));
+      artefacts.delete(artefactKey(language, source, fast));
       continue;
     }
     // The artefact is gone (the judge restarted, or its file expired a moment
     // early) — go-judge says so as a 404 above or as a File Error here:
     // compile again, once.
     if (result.status === "File Error" && attempt === 0) {
-      artefacts.delete(artefactKey(language, source, pch));
+      artefacts.delete(artefactKey(language, source, fast));
       continue;
     }
     return toResult(result, submission);

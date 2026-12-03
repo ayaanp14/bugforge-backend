@@ -59,6 +59,13 @@ const CHECKS: Check[] = [
   { group: "versions", name: "PHP 8.1", language: "php", code: `<?php echo PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION . " " . (extension_loaded("mbstring") ? "mb" : "nomb") . "\\n";`, expect: printed(/^8\.1 mb$/) },
   { group: "versions", name: "Ruby 3.1.2", language: "ruby", code: `puts RUBY_VERSION`, expect: printed(/^3\.1\.2$/) },
 
+  // The compile shortcuts (src/lib/judge-engine.ts "Compiler shortcuts") must
+  // not change which programs work.
+  { group: "versions", name: "Kotlin: an object's @JvmStatic main runs (not only MainKt)", language: "kotlin", code: `object Solver {\n  @JvmStatic fun main(args: Array<String>) { println(listOf(3, 1, 2).sorted().joinToString(",")) }\n}`, expect: printed(/^1,2,3$/) },
+  { group: "versions", name: "Kotlin: the runtime classpath serves stdlib and class references", language: "kotlin", code: `fun main() { val m = mutableMapOf("b" to 2, "a" to 1); println(m.toSortedMap().keys.joinToString("") + " " + listOf(1, 2, 3).sumOf { it } + " " + String::class.simpleName) }`, expect: printed(/^ab 6 String$/) },
+  { group: "versions", name: "Swift: a module the warm cache lacks still compiles", language: "swift", code: `import Dispatch\nimport Foundation\nlet q = DispatchQueue(label: "x")\nq.sync { print("dispatch ok") }`, expect: printed(/^dispatch ok$/) },
+  { group: "versions", name: "Java: compiles with the javac archive", language: "java", code: `import java.util.*;\npublic class Main { public static void main(String[] a) { System.out.println(new TreeMap<>(Map.of(2, "b", 1, "a")).firstKey()); } }`, expect: printed(/^1$/) },
+
   // ── verdicts ──
   { group: "verdicts", name: "compile error is reported", language: "cpp", code: `int main() { return undefined_name; }`, expect: (r) => (r.status.id === 6 && /undefined_name/.test(r.compile_output ?? "") ? null : `got ${r.status.description}`) },
   { group: "verdicts", name: "stdin reaches the program", language: "python", code: `print(input()[::-1])`, stdin: "judge\n", expect: printed(/^egduj$/) },

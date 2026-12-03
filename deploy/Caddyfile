@@ -49,6 +49,16 @@ api.codekairo.com {
 	# Caddy runs on the host network (docker-compose.yml says why), so the API
 	# is its loopback port rather than the `api` service name.
 	reverse_proxy 127.0.0.1:3001 {
+		# A deploy replaces the API container (deploy.sh: `docker compose up
+		# -d api`), and for the few seconds the new one takes to listen every
+		# request was a 502. Caddy now holds a request whose connection was
+		# refused and tries again every quarter second for up to 30 s, so a
+		# deploy is a short wait, not an error. Only a failed *connection* is
+		# retried — the request never reached the API — which Caddy allows for
+		# POSTs too; a request the API received and then lost is not replayed.
+		lb_try_duration 30s
+		lb_try_interval 250ms
+
 		# Replaces the X-Forwarded-For that reverse_proxy would build (which,
 		# from a trusted peer, keeps the incoming list and appends the edge,
 		# and Express would then read the edge as the visitor).

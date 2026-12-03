@@ -118,7 +118,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       clang-14 clang-18 gcc libc6-dev libstdc++-13-dev libgcc-13-dev binutils \
       mono-devel \
       libssl3t64 libyaml-0-2 libffi8 libgmp10 libreadline8t64 zlib1g \
-      libcurl4t64 libedit2 libsqlite3-0 libxml2 libz3-4 libncurses6 tzdata \
+      libcurl4t64 libedit2 libsqlite3-0 libxml2 libz3-4 libncurses6 tzdata unzip \
  && add-apt-repository -y ppa:deadsnakes/ppa \
  && add-apt-repository -y ppa:ondrej/php \
  && apt-get update && apt-get install -y --no-install-recommends \
@@ -161,6 +161,28 @@ RUN set -eu; \
     mkdir -p /usr/local/lib/codekairo; \
     clang++-18 -std=c++20 -O2 -x c++-header "$header" -o /usr/local/lib/codekairo/stdc++.h.pch; \
     ls -la /usr/local/lib/codekairo/stdc++.h.pch
+
+# Compiler start-up, paid once here instead of on every compile (measured on
+# the production judge, 2026-12-03, Two Sum's generated program):
+#   - javac and kotlinc are JVM programs that load the same few thousand
+#     classes every time: a class-data-sharing archive of them, made by
+#     compiling a real program once, cut javac 517 → 298 ms and kotlinc
+#     (with C1-only JIT and the serial GC, the flags the engine passes)
+#     4.0 → 3.1 s. A JVM that cannot use an archive just ignores it.
+#   - swiftc rebuilt the Foundation/Glibc clang modules into an empty cache on
+#     every compile: a warm cache, read-only, cut 1.58 → 1.10 s. An import it
+#     lacks makes the engine fall back to a private cache (judge-engine).
+# The flags here must match src/lib/judge-engine.ts JVM_COMPILE_FLAGS and the
+# Swift fast path exactly; judge/warmup holds the programs compiled.
+COPY warmup /tmp/warmup
+RUN set -eu; \
+    A=/usr/local/lib/codekairo; mkdir -p "$A"; cd /tmp/warmup; \
+    javac -J-XX:TieredStopAtLevel=1 -J-XX:+UseSerialGC -J-XX:ArchiveClassesAtExit="$A/javac.jsa" -J-Xlog:disable -encoding UTF-8 -d /tmp/warmup/java Main.java; \
+    JAVA_HOME=/opt/java/openjdk JAVA_OPTS="-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Xmx1g -Xss4m -XX:ArchiveClassesAtExit=$A/kotlinc.jsa -Xlog:disable" \
+      kotlinc Main.kt -d /tmp/warmup/Main.jar 2>/dev/null; \
+    swiftc -O -module-cache-path "$A/swift-module-cache" -o /tmp/warmup/swift-main Main.swift; \
+    chmod -R a+rX "$A"; ls -la "$A"; du -sh "$A/swift-module-cache"; \
+    cd / && rm -rf /tmp/warmup
 
 COPY mount.yaml /opt/go-judge/mount.yaml
 WORKDIR /opt/go-judge
