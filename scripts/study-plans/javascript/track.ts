@@ -17,8 +17,8 @@ import performanceAndMemory from "./15-performance-and-memory/module.js";
 import interviewIdioms from "./16-interview-idioms/module.js";
 
 /** 
- * The JavaScript study plan. Exercises run on Node 16 (the judge —
- * backend/judge/Dockerfile), so everything through
+ * The JavaScript study plan. Exercises run on Node 16 (the Paiza runner —
+ * STUDY_EXECUTOR in src/lib/program-judge.ts), so everything through
  * ES2022 is fair game: class fields, optional chaining, nullish
  * coalescing, `at()`, `replaceAll`, BigInt. Node 17+ additions
  * (`structuredClone`, `Array.prototype.toSorted`, `findLast`, built-in

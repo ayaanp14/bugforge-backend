@@ -1,5 +1,4 @@
-import { runCodeMany } from "./judge-engine.js";
-import { isJudgeLanguage, type ExecResult, type ExecSubmission } from "./judge-languages.js";
+import { submitCodeBatch, pollResultBatch, LANGUAGE_MAP, type Judge0Result, type Judge0Submission } from "./executor.js";
 import { isEngineDown } from "./engine-error.js";
 import { judgeSqlProgram, runSqlProgram } from "./sql/program.js";
 
@@ -14,20 +13,21 @@ import { judgeSqlProgram, runSqlProgram } from "./sql/program.js";
  * stdout it should produce, and the verdict is a plain comparison — no
  * driver, no markers, so `__CODEKAIRO_` never has to be reserved in it.
  *
- * Each case is its own run of the program (one process cannot be re-run on
- * several inputs); the judge compiles the source once and runs the cases side
- * by side (lib/judge-engine), so an exercise still keeps to a handful of cases
- * — the case count is the content's discipline, not this module's.
+ * Cases run as one batch submission per case (an engine cannot re-run one
+ * process on several inputs), so an exercise keeps to a handful; the case
+ * count is the content's discipline, not this module's.
  *
- * It runs on the same self-hosted judge as everything else, whose toolchains
- * are the ones this content was written against (OpenJDK 18 for the Java
- * track's records, sealed types and text blocks; backend/judge/Dockerfile).
- * When the judge is down the result is `ENGINE_ERROR`, which the route
- * answers as a 503.
+ * The engine order is the caller's: STUDY_EXECUTOR names it (default
+ * `paiza`), because the toolchain matters here in a way it does not for
+ * the problem judge — a Java lesson teaches records, sealed types and text
+ * blocks, which Paiza's OpenJDK 18 compiles and the local Judge0's JDK 13
+ * refuses. Falling over to Judge0 would turn an outage into a compile error
+ * the learner would read as their own. When every engine in the order is
+ * down the result is `ENGINE_ERROR`, which the route answers as a 503.
  *
  * The one exception is `sql`: the SQL track's exercises run on the SQL
  * problems' local engine (lib/sql/program.ts says why and how a script and
- * its setup map onto source and stdin), never on the judge.
+ * its setup map onto source and stdin), never on STUDY_EXECUTOR.
  */
 
 export interface ProgramCase {
@@ -76,6 +76,12 @@ export interface ProgramRunResult {
   timeMs: number;
 }
 
+/** Engines the study judge may use, in order. */
+export const STUDY_ENGINES: string[] = (process.env["STUDY_EXECUTOR"] ?? "paiza")
+  .split(",")
+  .map((name) => name.trim().toLowerCase())
+  .filter(Boolean);
+
 const CPU_LIMIT_S = 5;
 const MEMORY_LIMIT_KB = 256 * 1024;
 /** Exercises are small programs; anything larger is not a lesson answer. */
@@ -97,7 +103,7 @@ export function normalizeOutput(text: string | null | undefined): string {
     .replace(/\n+$/g, "");
 }
 
-function statusOf(result: ExecResult): ProgramVerdict {
+function statusOf(result: Judge0Result): ProgramVerdict {
   const id = result.status?.id ?? 0;
   if (id === 6) return "COMPILE_ERROR";
   if (id === 5) return "TIME_LIMIT_EXCEEDED";
@@ -106,7 +112,7 @@ function statusOf(result: ExecResult): ProgramVerdict {
   return "ACCEPTED";
 }
 
-function timeOf(result: ExecResult): number {
+function timeOf(result: Judge0Result): number {
   const seconds = parseFloat(result.time ?? "0");
   return Number.isFinite(seconds) ? Math.round(seconds * 1000) : 0;
 }
@@ -116,19 +122,21 @@ function trimTail(text: string | null | undefined, max = 4000): string | null {
   return text.length > max ? `${text.slice(0, max)}\n… (truncated)` : text;
 }
 
-function submissionFor(source: string, language: string, stdin: string): ExecSubmission {
-  if (!isJudgeLanguage(language)) throw new Error(`program judge: unsupported language "${language}"`);
+function submissionFor(source: string, language: string, stdin: string): Judge0Submission {
+  const languageId = LANGUAGE_MAP[language];
+  if (!languageId) throw new Error(`program judge: unsupported language "${language}"`);
   // No expected_output: the comparison is ours (normalizeOutput), and an
   // engine's own exact-match verdict would only disagree with it.
-  return { source_code: source, stdin, cpu_time_limit: CPU_LIMIT_S, memory_limit: MEMORY_LIMIT_KB, raw: true };
+  return { source_code: source, language_id: languageId, stdin, cpu_time_limit: CPU_LIMIT_S, memory_limit: MEMORY_LIMIT_KB, raw: true };
 }
 
 /** Run once on the learner's own input — the "Run" button. */
 export async function runProgram(source: string, language: string, stdin: string): Promise<ProgramRunResult> {
   if (language === "sql") return runSqlProgram(source, stdin);
-  let results: ExecResult[];
+  let results: Array<Judge0Result & { token: string }>;
   try {
-    results = await runCodeMany([submissionFor(source, language, stdin)], language);
+    const tokens = await submitCodeBatch([submissionFor(source, language, stdin)], language, STUDY_ENGINES);
+    results = await pollResultBatch(tokens);
   } catch (err) {
     if (isEngineDown(err)) return { status: "ENGINE_ERROR", stdout: "", stderr: null, compileOutput: null, timeMs: 0 };
     throw err;
@@ -167,12 +175,14 @@ export async function judgeProgram(source: string, language: string, cases: Prog
   if (total === 0) return empty("ACCEPTED");
   if (language === "sql") return judgeSqlProgram(source, cases, normalizeOutput);
 
-  let results: ExecResult[];
+  let results: Array<Judge0Result & { token: string }>;
   try {
-    results = await runCodeMany(
+    const tokens = await submitCodeBatch(
       cases.map((c) => submissionFor(source, language, c.stdin)),
       language,
+      STUDY_ENGINES,
     );
+    results = await pollResultBatch(tokens);
   } catch (err) {
     if (isEngineDown(err)) return empty("ENGINE_ERROR");
     throw err;

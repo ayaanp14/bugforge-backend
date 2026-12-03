@@ -4,7 +4,7 @@
 # service: the tests run against fakes (billing.test.ts's in-memory
 # BillingDb, the pure rules in roadmap/study-plans/seo), and DATABASE_URL
 # below only satisfies `prisma generate`, which `npm ci` runs on postinstall
-# and which never opens a connection. The judge, MySQL and Redis stay out of CI.
+# and which never opens a connection. Judge0, MySQL and Redis stay out of CI.
 name: CI
 
 on:

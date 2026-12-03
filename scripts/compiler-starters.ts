@@ -7,8 +7,8 @@
  * The starters live in the SPA (frontend/src/content/compilers.ts): each is
  * the program a visitor's editor opens with on /compiler/<id>, and it must
  * compile, read the sample input and greet it. Each one is sent through the
- * same path a Run takes (lib/program-judge runProgram, on the judge at
- * JUDGE_URL) with the sample input, and must exit cleanly with
+ * same path a Run takes (lib/program-judge runProgram, STUDY_EXECUTOR —
+ * Paiza by default) with the sample input, and must exit cleanly with
  * "Hello, <sample>!" as its first line — SQL instead reads its sample tables
  * and must print the header its `check` names. Exits 1 if any does not.
  *

@@ -22,7 +22,7 @@ import interviewIdioms from "./20-interview-idioms/module.js";
 
 /**
  * The Python study plan. Exercises run on the study judge's CPython 3.11
- * (the judge — backend/judge/Dockerfile; measured on Paiza, which it matches, with
+ * (Paiza — STUDY_EXECUTOR in src/lib/program-judge.ts; measured with
  * scratch/pylab/probe-py.mts: 3.11.13 on aarch64, two cores, numpy and
  * pandas importable, hash randomisation on), so everything through 3.11 is
  * fair game in an exercise: structural pattern matching, exception groups

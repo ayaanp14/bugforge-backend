@@ -13,7 +13,7 @@
  *
  *   npx tsx scripts/cs-notes.ts --run [--subject oop] [--only inheritance] [--workers 4]
  *       Runs every code group's programs on the study judge
- *       (the judge at JUDGE_URL) with empty stdin and requires
+ *       (STUDY_EXECUTOR, Paiza by default) with empty stdin and requires
  *       each to print the group's `output` fence exactly (after
  *       normalizeOutput). The gate for code — a note never ships a program
  *       that does not compile or prints something else.

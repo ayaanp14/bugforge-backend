@@ -5,7 +5,7 @@
  *
  * Runs each problem's JavaScript solution in-process against its examples and
  * `--count` freshly generated cases, reproducing the judge's own contract:
- * the parseArgs + result-formatting rules from wrapCode() in src/lib/judge-languages.ts.
+ * the parseArgs + result-formatting rules from wrapCode() in src/lib/judge0.ts.
  * That catches the failure the remote validator is slowest to find — a `gen()`
  * reference implementation and an authored solution that disagree — in
  * milliseconds instead of a round trip per problem.
@@ -33,7 +33,7 @@ const TAG = opt("tag");
 
 /** wrapCode's parser, verbatim in behaviour: "k=v" pairs, one JSON value per line, or a bare value. */
 function parseArgs(rawInput: string): unknown[] {
-  const varRegex = /(?<![a-zA-Z_])([a-zA-Z_]\w*)\s*=/g; // as wrapCode (src/lib/judge-languages.ts)
+  const varRegex = /(?<![a-zA-Z_])([a-zA-Z_]\w*)\s*=/g; // as wrapCode (src/lib/judge0.ts)
   const matches: RegExpExecArray[] = [];
   let match: RegExpExecArray | null;
   while ((match = varRegex.exec(rawInput)) !== null) matches.push(match);
@@ -128,7 +128,7 @@ function checkOne(spec: CatalogProblem, failures: Failure[]): boolean {
     }
   }
   if (isStructured(spec.signature as unknown as StructSignature)) return checkStructured(spec, failures);
-  // wrapCode (src/lib/judge-languages.ts) calls the FIRST top-level function it finds,
+  // wrapCode (src/lib/judge0.ts) calls the FIRST top-level function it finds,
   // so a helper written above the entry point gets the test arguments — the
   // judge then fails every case ("_good() takes 3 positional arguments but 4
   // were given", wave 7). Mirror its regexes here.

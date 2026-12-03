@@ -5,7 +5,7 @@ import { optionalAuth, requireAuth } from "../middleware/auth.js";
 import { executionLimiter } from "../middleware/rate-limit.js";
 import { aptitudeTopic, aptitudeCategory } from "../lib/aptitude-topics.js";
 import { attemptClock, codingMarks, drawPaper, markFor, type DrawRule, type PaperSection, type SectionPlan } from "../lib/mock-tests.js";
-import { isJudgeLanguage } from "../lib/judge-languages.js";
+import { isJudgeLanguage } from "../lib/judge0.js";
 import { codeProblem, judgeArena, judgeCode as judge } from "../lib/assessment-judge.js";
 import { ENGINE_DOWN_MESSAGE, isEngineDown } from "../lib/engine-error.js";
 import { cached, cachedShared } from "../lib/cache.js";

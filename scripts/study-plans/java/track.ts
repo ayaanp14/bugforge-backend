@@ -23,7 +23,7 @@ import interviewIdioms from "./20-interview-idioms/module.js";
 /**
  * The Java study plan: twenty modules from the JVM to interview idioms,
  * targeting the Java 17 feature set. Exercises compile on OpenJDK 18 (the
- * judge — backend/judge/Dockerfile), so text
+ * Paiza runner — STUDY_EXECUTOR in src/lib/program-judge.ts), so text
  * blocks, records, sealed types, pattern `instanceof` and switch
  * expressions are all fair game in exercises; the Java 21-only features
  * (pattern matching for switch, record patterns, virtual threads) are

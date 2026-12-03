@@ -22,8 +22,8 @@ import interviewIdioms from "./20-interview-idioms/module.js";
 
 /**
  * The C++ study plan. Exercises compile on the study judge's Clang 18 with
- * `-std=c++20` and libstdc++ 13 (backend/judge/Dockerfile; measured with
- * scratch/cpplab/probe-cpp.mts), so
+ * `-std=c++20` and libstdc++ 14 (Paiza — STUDY_EXECUTOR in
+ * src/lib/program-judge.ts; measured with scratch/cpplab/probe-cpp.mts), so
  * everything through C++20 is fair game in an exercise: concepts, ranges
  * and views, `std::format`, `std::span`, the spaceship operator,
  * designated initialisers, `std::jthread`. C++23 (`std::print`,

@@ -1,4 +1,4 @@
-import { isJudgeLanguage } from "./judge-languages.js";
+import { isJudgeLanguage } from "./judge0.js";
 import { MAX_SOURCE_BYTES, MAX_STDIN_BYTES } from "./program-judge.js";
 
 /**
@@ -39,12 +39,12 @@ export function parseRunRequest(body: unknown): ParsedRun {
 
 /**
  * What every visitor together may spend on the engine. The per-address
- * limiters cap one network; this caps the sum, because the judge runs a
- * few programs at once (lib/judge-engine) and members' Run and Submit queue
- * for the same slots — a crowd of visitors, or a script on many addresses,
- * must never slow a member's judging. Two numbers: runs in flight at once
- * (each holds a judge slot for a second or more) and runs started in the
- * current clock hour. Members never draw on it.
+ * limiters cap one network; this caps the sum, because the engine is a free
+ * community API (lib/paiza) behind one courtesy throttle that members'
+ * Run and Submit queue behind too — a crowd of visitors, or a script on many
+ * addresses, must never slow a member's judging. Two numbers: runs in flight
+ * at once (each holds a place in that throttle for a second or more) and
+ * runs started in the current clock hour. Members never draw on it.
  *
  * In process, like the rate limiters: one API instance today
  * (backend/deploy). Move it to Redis with them if that changes.

@@ -20,7 +20,7 @@ import interviewIdioms from "./16-interview-idioms/module.js";
  * The SQL study plan. The course teaches **MySQL 8** — the dialect of the
  * placement rounds and interview questions it prepares for — and its
  * exercises run on the SQL problems' engine, SQLite 3.49 as WebAssembly with
- * the MySQL layer in front (lib/sql/program.ts: why local and not the judge, and
+ * the MySQL layer in front (lib/sql/program.ts: why local and not Paiza, and
  * how a script maps onto the program judge's source/stdin/stdout).
  *
  * How an exercise is written:

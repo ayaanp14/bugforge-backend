@@ -1,56 +1,68 @@
+import axios from "axios";
+import { ExecutionEngineError } from "./engine-error.js";
 import { STRUCTURED_DRIVER_MARK } from "./driver-structures.js";
 
-/**
- * The thirteen languages the judge runs, and what every caller shares about
- * them: the types of a submission and its result, and wrapCode, which bolts
- * the stdin/stdout harness onto a JavaScript/Python function stub (and the
- * Java, C and C++ wrappers). How each language is compiled and run on the
- * judge is lib/judge-engine.ts.
- *
- * This file was lib/judge0.ts until 2026-12-03, when the self-hosted judge
- * (backend/judge, go-judge) replaced Judge0, Paiza, Wandbox and Piston. The
- * result keeps Judge0's shape — numeric status ids included — because every
- * consumer (batch-judge, program-judge, the routes) reads it that way.
- */
+const JUDGE0_BASE_URL = process.env["JUDGE0_URL"] || "http://localhost:2358";
+const JUDGE0_REQUEST_TIMEOUT_MS = Math.max(
+  1000,
+  parseInt(process.env["JUDGE0_REQUEST_TIMEOUT_MS"] ?? "5000", 10) || 5000
+);
+const JUDGE0_SUBMIT_RETRIES = Math.max(
+  1,
+  parseInt(process.env["JUDGE0_SUBMIT_RETRIES"] ?? "1", 10) || 1
+);
+const JUDGE0_POLL_INTERVAL_MS = Math.max(
+  50,
+  parseInt(process.env["JUDGE0_POLL_INTERVAL_MS"] ?? "200", 10) || 200
+);
+const JUDGE0_DEBUG_LOGS = process.env["JUDGE0_DEBUG_LOGS"] === "true";
+console.log(`[Judge0] Debug logs enabled: ${JUDGE0_DEBUG_LOGS}`);
 
 /**
- * Every route validates a language with isJudgeLanguage, so the set must
- * answer false for anything that is not one of the thirteen. An object
- * literal once did not: `map["constructor"]` is `Object`, truthy, and the
- * request went on to the driver, which crashed on a language it had never
- * heard of (QA-003). A Set has no inherited members.
+ * Every route validates a language with `LANGUAGE_MAP[language]`, so the map
+ * must answer undefined for anything that is not one of the thirteen. A plain
+ * object literal did not: `LANGUAGE_MAP["constructor"]` is `Object`, truthy,
+ * and the request went on to the driver, which crashed on a language it had
+ * never heard of (QA-003). Built without a prototype so inherited names are
+ * not keys, and frozen so nothing adds one later. `isJudgeLanguage` is the
+ * gate to use on untrusted input; it also settles the type.
  */
-export const JUDGE_LANGUAGES: ReadonlySet<string> = new Set([
-  "javascript",
-  "typescript",
-  "python",
-  "java",
-  "cpp",
-  "c",
-  "go",
-  "csharp",
-  "kotlin",
-  "swift",
-  "rust",
-  "php",
-  "ruby",
-]);
+export const LANGUAGE_MAP: Readonly<Record<string, number>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, number>, {
+    javascript: 63, // Node.js 12.14.0
+    typescript: 74, // TypeScript 3.7.4
+    python: 71,     // Python 3.8.1
+    java: 62,       // Java (OpenJDK 13.0.1)
+    cpp: 54,        // C++ (GCC 9.2.0)
+    c: 50,          // C (GCC 9.2.0)
+    go: 60,         // Go 1.13.5
+    csharp: 51,     // C# (Mono 6.6.0.161)
+    kotlin: 78,     // Kotlin (1.3.70)
+    swift: 83,      // Swift (5.2.3)
+    rust: 73,       // Rust (1.40.0)
+    php: 68,        // PHP (7.4.1)
+    ruby: 72,       // Ruby (2.7.0)
+  }),
+);
 
 export function isJudgeLanguage(value: unknown): value is string {
-  return typeof value === "string" && JUDGE_LANGUAGES.has(value);
+  return typeof value === "string" && Object.hasOwn(LANGUAGE_MAP, value);
 }
 
-export interface ExecSubmission {
+export interface Judge0Submission {
   source_code: string;
+  language_id: number;
   stdin?: string;
-  /** When set, a clean exit is judged against it (trimmed); otherwise the caller judges. */
   expected_output?: string;
-  /** CPU budget for the run, in seconds. */
-  cpu_time_limit?: number;
-  /** Wall-clock ceiling for the run, in seconds; set alongside the CPU budget (lib/batch-judge.ts). */
+  cpu_time_limit?: number; // in seconds
+  /**
+   * Judge0's wall clock ceiling for the run, in seconds. Its default is 10 s
+   * while cpu_time_limit may be set as high as 15, so a batch that legitimately
+   * used 12 s of CPU was killed by the wall clock first. Set alongside the CPU
+   * budget (lib/batch-judge.ts); capped at Judge0's max_wall_time_limit (20).
+   */
   wall_time_limit?: number;
-  /** In KB. The engine raises it to a per-language floor (a JVM cannot start in 64 MB). */
-  memory_limit?: number;
+  memory_limit?: number; // in KB
   /**
    * The source is a complete program (a class Main, a script with its own
    * stdin handling) and must run exactly as written. Without this the
@@ -62,11 +74,7 @@ export interface ExecSubmission {
   raw?: boolean;
 }
 
-/**
- * Status ids are Judge0's: 3 Accepted, 4 Wrong Answer, 5 Time Limit
- * Exceeded, 6 Compilation Error, 7–12 runtime errors, 13 Internal Error.
- */
-export interface ExecResult {
+export interface Judge0Result {
   stdout: string | null;
   stderr: string | null;
   compile_output: string | null;
@@ -75,8 +83,18 @@ export interface ExecResult {
     id: number;
     description: string;
   };
-  time: string; // CPU time in seconds
-  memory: number; // peak memory in KB
+  time: string; // runtime in seconds
+  memory: number; // memory in KB
+}
+
+interface Judge0BatchResultResponse {
+  submissions: Array<Judge0Result & { token: string }>;
+}
+
+function getHeaders() {
+  return {
+    "Content-Type": "application/json",
+  };
 }
 
 function stripAssignedInput(rawInput: string): string {
@@ -525,4 +543,288 @@ else:
   }
 
   return code;
+}
+
+export async function submitToJudge0(submission: Judge0Submission, rawLanguage: string): Promise<string> {
+  const wrappedCode = submission.raw ? submission.source_code : wrapCode(submission.source_code, rawLanguage);
+
+  const payload: Record<string, unknown> = {
+    source_code: wrappedCode,
+    language_id: submission.language_id,
+    cpu_time_limit: submission.cpu_time_limit,
+    wall_time_limit: submission.wall_time_limit,
+    memory_limit: submission.memory_limit,
+  };
+
+  if (submission.stdin) {
+    payload.stdin = submission.stdin;
+  }
+
+  if (typeof submission.expected_output === "string" && submission.expected_output.length > 0) {
+    payload.expected_output = submission.expected_output;
+  }
+
+  if (JUDGE0_DEBUG_LOGS) {
+    console.log(`Submitting to Judge0 at ${JUDGE0_BASE_URL}... (Language: ${rawLanguage}, ID: ${submission.language_id})`);
+    console.log("Judge0 Payload:", JSON.stringify({
+      ...payload,
+      source_code: wrappedCode,
+      stdin: submission.stdin ?? "",
+      expected_output: submission.expected_output ?? "",
+    }, null, 2));
+  }
+
+  let lastError: unknown = null;
+
+  for (let attempt = 1; attempt <= JUDGE0_SUBMIT_RETRIES; attempt++) {
+    try {
+      const response = await axios.post(
+        `${JUDGE0_BASE_URL}/submissions?wait=false`,
+        payload,
+        {
+          headers: getHeaders(),
+          timeout: JUDGE0_REQUEST_TIMEOUT_MS,
+          proxy: false,
+        }
+      );
+
+      if (!response.data.token) {
+        throw new Error("Failed to get token from Judge0");
+      }
+
+      if (JUDGE0_DEBUG_LOGS) {
+        console.log("Judge0 Submission Response:", JSON.stringify(response.data, null, 2));
+      }
+
+      return response.data.token;
+    } catch (err: any) {
+      lastError = err;
+      console.error(`Judge0 submission error (attempt ${attempt}/${JUDGE0_SUBMIT_RETRIES}):`, err.message);
+      if (err.response) {
+        console.error("Judge0 response error:", err.response.status, err.response.data);
+      }
+      if (attempt < JUDGE0_SUBMIT_RETRIES) {
+        await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+      }
+    }
+  }
+
+  // Every retry failed to get a token: the engine could not be reached or
+  // refused to accept work. That is the engine's failure, not the code's —
+  // raised as such so the executor fails over and the route answers 503
+  // with the "engine is down" copy, rather than a raw axios error and a 500.
+  const detail = lastError instanceof Error ? lastError.message : String(lastError);
+  throw new ExecutionEngineError("judge0", detail);
+}
+
+export async function submitBatchToJudge0(
+  submissions: Judge0Submission[],
+  rawLanguage: string
+): Promise<string[]> {
+  const payload = {
+    submissions: submissions.map((submission) => {
+      const wrappedCode = submission.raw ? submission.source_code : wrapCode(submission.source_code, rawLanguage);
+      const item: Record<string, unknown> = {
+        source_code: wrappedCode,
+        language_id: submission.language_id,
+        cpu_time_limit: submission.cpu_time_limit,
+        wall_time_limit: submission.wall_time_limit,
+        memory_limit: submission.memory_limit,
+      };
+
+      if (submission.stdin) {
+        item.stdin = submission.stdin;
+      }
+
+      if (typeof submission.expected_output === "string" && submission.expected_output.length > 0) {
+        item.expected_output = submission.expected_output;
+      }
+
+      return item;
+    }),
+  };
+
+  if (JUDGE0_DEBUG_LOGS) {
+    console.log(`Submitting batch to Judge0 at ${JUDGE0_BASE_URL}... (Language: ${rawLanguage})`);
+    console.log("Judge0 Batch Payload:", JSON.stringify(payload, null, 2));
+  }
+
+  const response = await axios.post(
+    `${JUDGE0_BASE_URL}/submissions/batch?wait=false`,
+    payload,
+    {
+      headers: getHeaders(),
+      timeout: JUDGE0_REQUEST_TIMEOUT_MS,
+      proxy: false,
+    }
+  );
+
+  if (JUDGE0_DEBUG_LOGS) {
+    console.log("Judge0 Batch Submission Response:", JSON.stringify(response.data, null, 2));
+  }
+
+  return response.data.map((item: { token: string }) => item.token);
+}
+
+/** Decode judge0's base64 text fields (it wraps them with newlines). */
+function decodeJudge0Field(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  try {
+    return Buffer.from(String(value).replace(/\s/g, ""), "base64").toString("utf8");
+  } catch {
+    return String(value);
+  }
+}
+
+function decodeJudge0Result<T extends { stdout?: string | null; stderr?: string | null; compile_output?: string | null; message?: string | null }>(raw: T): T {
+  return {
+    ...raw,
+    stdout: decodeJudge0Field(raw.stdout),
+    stderr: decodeJudge0Field(raw.stderr),
+    compile_output: decodeJudge0Field(raw.compile_output),
+    message: decodeJudge0Field(raw.message),
+  };
+}
+
+export async function getJudge0Result(token: string): Promise<Judge0Result> {
+  try {
+    // base64_encoded=true is REQUIRED for robustness: judge0 responds 400 to a
+    // plain GET whenever the program's output contains non-ASCII characters.
+    const response = await axios.get(`${JUDGE0_BASE_URL}/submissions/${token}?base64_encoded=true`, {
+      headers: getHeaders(),
+      timeout: JUDGE0_REQUEST_TIMEOUT_MS,
+      proxy: false,
+    });
+
+    return decodeJudge0Result(response.data);
+  } catch (err: any) {
+    console.error("Judge0 result error:", err.message);
+    throw err;
+  }
+}
+
+export async function getBatchJudge0Results(tokens: string[]): Promise<Array<Judge0Result & { token: string }>> {
+  const response = await axios.get<Judge0BatchResultResponse>(
+    `${JUDGE0_BASE_URL}/submissions/batch?tokens=${tokens.join(",")}&base64_encoded=true`,
+    {
+      headers: getHeaders(),
+      timeout: JUDGE0_REQUEST_TIMEOUT_MS,
+      proxy: false,
+    }
+  );
+
+  return response.data.submissions.map((s) => decodeJudge0Result(s));
+}
+
+/**
+ * How many consecutive poll failures mean the engine is gone rather than
+ * slow. A poll that threw was swallowed and retried up to `maxAttempts`
+ * times — 120 × (5 s timeout + interval) was ten minutes of a disabled Run
+ * button before a dead Judge0 was reported, and then as a plain Error.
+ */
+const JUDGE0_POLL_FAILURE_LIMIT = 5;
+
+/**
+ * However few attempts a caller asks for, a run is polled at least this long
+ * before it is judged still-running: Judge0's wall ceiling (20 s) plus its
+ * extra time and a margin, so a slow-but-legal batch is never cut off by the
+ * poll while the engine itself would still have finished it.
+ */
+const JUDGE0_MIN_POLL_MS = 25_000;
+
+/** Judge0's status ids: 1 In Queue, 2 Processing, 3 Accepted, 5 Time Limit Exceeded, 6 Compilation Error. */
+const STATUS_PROCESSING = 2;
+const STATUS_TLE = 5;
+
+/**
+ * What a run that was still executing when the poll budget ran out becomes.
+ *
+ * The engine answered every poll — it is up — and the code it was running
+ * had not finished long after its CPU and wall limits: that is the code's
+ * time limit, not an outage. It used to be raised as ExecutionEngineError,
+ * so a `while (true) {}` answered 503 "no engine reachable", tripped the
+ * breaker and took the only engine offline for a minute (QA-053). A run
+ * that never left the queue is different — no worker ever took it — and
+ * stays the engine's failure.
+ */
+function timedOutResult(elapsedMs: number): Judge0Result {
+  return {
+    stdout: null,
+    stderr: null,
+    compile_output: null,
+    message: "Time limit exceeded",
+    status: { id: STATUS_TLE, description: "Time Limit Exceeded" },
+    time: (elapsedMs / 1000).toFixed(3),
+    memory: 0,
+  };
+}
+
+export async function pollJudge0(token: string, maxAttempts = 30): Promise<Judge0Result> {
+  let consecutiveFailures = 0;
+  let lastStatus = 0;
+  const startedAt = Date.now();
+  for (let i = 0; i < maxAttempts || Date.now() - startedAt < JUDGE0_MIN_POLL_MS; i++) {
+    try {
+      const result = await getJudge0Result(token);
+      consecutiveFailures = 0;
+      lastStatus = result.status.id;
+      if (result.status.id > 2) {
+        if (JUDGE0_DEBUG_LOGS) {
+          console.log(`Judge0 Execution Result (Token: ${token}, Status: ${result.status.description}):`);
+          console.log(JSON.stringify({
+            status: result.status.description,
+            stdout: result.stdout,
+            stderr: result.stderr,
+            compile_output: result.compile_output,
+            time: result.time,
+            memory: result.memory
+          }, null, 2));
+        }
+        return result;
+      }
+    } catch (err) {
+      if (JUDGE0_DEBUG_LOGS) {
+        console.warn(`Polling attempt ${i+1} failed:`, err);
+      }
+      consecutiveFailures += 1;
+      if (consecutiveFailures >= JUDGE0_POLL_FAILURE_LIMIT) {
+        throw new ExecutionEngineError("judge0", `polling failed ${consecutiveFailures} times: ${(err as Error)?.message ?? err}`);
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, JUDGE0_POLL_INTERVAL_MS));
+  }
+  // Still running at the deadline: the code's time limit (see timedOutResult).
+  // Never picked up: a stuck or absent worker, the engine's failure and the 503 path.
+  if (lastStatus === STATUS_PROCESSING) return timedOutResult(Date.now() - startedAt);
+  throw new ExecutionEngineError("judge0", "execution never completed while polling");
+}
+
+export async function pollBatchJudge0(tokens: string[], maxAttempts = 30): Promise<Array<Judge0Result & { token: string }>> {
+  const startedAt = Date.now();
+  let last: Array<Judge0Result & { token: string }> = [];
+  for (let i = 0; i < maxAttempts || Date.now() - startedAt < JUDGE0_MIN_POLL_MS; i++) {
+    const results = await getBatchJudge0Results(tokens);
+    last = results;
+    if (results.every((result) => result.status.id > 2)) {
+      if (JUDGE0_DEBUG_LOGS) {
+        console.log(`Judge0 Batch Results Summary (${results.length} submissions):`);
+        results.forEach((res, idx) => {
+          console.log(`  [${idx}] Token: ${res.token}, Status: ${res.status.description}, Time: ${res.time}s, Memory: ${res.memory}KB`);
+          if (res.status.id !== 3) {
+            console.log(`      Error: ${res.stderr || res.compile_output || res.message || "Unknown"}`);
+          }
+        });
+      }
+      return results;
+    }
+    await new Promise((resolve) => setTimeout(resolve, JUDGE0_POLL_INTERVAL_MS));
+  }
+
+  // Same rule as the single poll, per token: a submission still processing
+  // is its own time limit; one still queued means the engine never ran it.
+  if (last.length > 0 && last.every((result) => result.status.id > 2 || result.status.id === STATUS_PROCESSING)) {
+    const elapsed = Date.now() - startedAt;
+    return last.map((result) => (result.status.id === STATUS_PROCESSING ? { ...timedOutResult(elapsed), token: result.token } : result));
+  }
+  throw new ExecutionEngineError("judge0", "batch execution never completed while polling");
 }

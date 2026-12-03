@@ -2,7 +2,7 @@
  * Starter-code generator for all 13 supported languages.
  *
  * javascript / python emit a bare, typed function stub — the wrapCode harness
- * in src/lib/judge-languages.ts supplies stdin parsing + result printing for those two.
+ * in src/lib/judge0.ts supplies stdin parsing + result printing for those two.
  *
  * Every other language emits a self-contained file: the function stub for the
  * user plus a "driver" section implementing the batch protocol from
@@ -115,7 +115,7 @@ function tsDriver(sig: BasicSignature): string {
   return [
     "// ---- driver (do not edit below) ----",
     // Node's globals are reached through globalThis rather than declared. An
-    // toolchain that ships @types/node (the judge's does) rejects a redeclaration of
+    // engine that ships @types/node (Paiza does) rejects a redeclaration of
     // `Buffer` or `require` outright — "Cannot redeclare block-scoped
     // variable" — while an engine without those types needs *something*. Going
     // through globalThis satisfies both, since it declares nothing at all.
@@ -655,7 +655,7 @@ function cFile(sig: BasicSignature, fn: string): string {
     "    char** allLines = (char**)malloc(lineCap * sizeof(char*));",
     // Split on newlines with plain pointer arithmetic rather than strtok_r:
     // strtok_r is POSIX, not ISO C, so a toolchain compiling in strict C mode
-    // (the judge's clang does: -std=c17) leaves it implicitly declared, assumes it returns
+    // (Paiza's clang does) leaves it implicitly declared, assumes it returns
     // `int`, truncates the 64-bit pointer and segfaults on the first line.
     "    char* cur = buf;",
     "    while (cur != NULL && *cur != '\\0') {",

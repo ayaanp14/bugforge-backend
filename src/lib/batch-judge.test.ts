@@ -1,25 +1,38 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { chunkByOutput } from "./batch-judge.js";
+import { fitEncodedStdin } from "./batch-judge.js";
+import { buildBatchStdin, encodeBatchStdin } from "./batch.js";
+import { PAIZA_MAX_STDIN_CHARS } from "./paiza.js";
 
-describe("chunkByOutput", () => {
-  const c = (n: number) => ({ input: "", expectedOutput: "x".repeat(n) });
+// A deterministic stand-in for random envelopes: pseudo-random int pairs
+// compress poorly, which is what pushed russian-doll-envelopes past Paiza's
+// input cap on the gzip path (2026-11-08).
+function pairsCase(seed: number, n: number): { input: string } {
+  let x = seed;
+  const next = () => (x = (x * 1103515245 + 12345) % 2147483648);
+  const pairs = Array.from({ length: n }, () => `[${next() % 100000},${next() % 100000}]`);
+  return { input: `[${pairs.join(",")}]` };
+}
 
-  it("keeps an ordinary suite in one run", () => {
-    const cases = Array.from({ length: 5003 }, () => c(400)); // ~2 MB, the largest real suite's size
-    assert.equal(chunkByOutput(cases).length, 1);
+describe("fitEncodedStdin", () => {
+  it("leaves a chunk that fits alone", () => {
+    const chunk = [pairsCase(1, 50), pairsCase(2, 50)];
+    assert.deepEqual(fitEncodedStdin(chunk, "java"), [chunk]);
   });
 
-  it("splits a suite whose answers exceed the cap, keeping order", () => {
-    const cases = Array.from({ length: 10 }, (_, i) => ({ input: String(i), expectedOutput: "x".repeat(300) }));
-    const chunks = chunkByOutput(cases, 1000);
-    assert.ok(chunks.length > 1);
-    assert.deepEqual(chunks.flat(), cases);
-    for (const chunk of chunks) assert.ok(chunk.reduce((s, x) => s + x.expectedOutput.length + 32, 0) <= 1000 || chunk.length === 1);
+  it("splits a poorly compressing chunk until every part fits Paiza's cap, keeping order", () => {
+    const chunk = Array.from({ length: 400 }, (_, i) => pairsCase(i + 1, 300)); // ~5 MB raw
+    const parts = fitEncodedStdin(chunk, "java");
+    assert.ok(parts.length > 1);
+    assert.deepEqual(parts.flat(), chunk);
+    for (const part of parts) {
+      const encoded = encodeBatchStdin(buildBatchStdin(part.map((c) => c.input)), "java");
+      assert.ok(encoded.length <= PAIZA_MAX_STDIN_CHARS, `part of ${part.length} cases encodes to ${encoded.length}`);
+    }
   });
 
-  it("runs a case bigger than the cap on its own, and an empty suite as one empty run", () => {
-    assert.deepEqual(chunkByOutput([c(5000)], 1000).map((x) => x.length), [1]);
-    assert.deepEqual(chunkByOutput([], 1000), [[]]);
+  it("never splits below one case", () => {
+    const one = [pairsCase(7, 40000)];
+    assert.deepEqual(fitEncodedStdin(one, "java"), [one]);
   });
 });

@@ -2,7 +2,7 @@
  * Seeds the hand-authored classic-problem catalog (scripts/catalog/*).
  *
  *   npx tsx scripts/seed-catalog.ts --seed [--count 5000] [--only <slug,slug,…>]
- *   npx tsx scripts/seed-catalog.ts --validate [--only <slug>] [--lang js|py|all|<language>] [--workers N]
+ *   npx tsx scripts/seed-catalog.ts --validate [--only <slug>] [--lang js|py|all|<language>]
  *   npx tsx scripts/seed-catalog.ts --editorials [--only <slug,slug,…>]
  *
  * Each problem gets: description/hints/signature, stub-only starter code for
@@ -162,9 +162,12 @@ async function validate() {
   let pass = 0, fail = 0;
   const failures: string[] = [];
 
-  type Seeded = { timeLimitMs: number; memoryLimitMb: number; testCases: { input: string; expectedOutput: string }[] };
-
-  async function check(spec: CatalogProblem, problem: Seeded, lang: Language, code: string) {
+  async function check(spec: CatalogProblem, lang: Language, code: string) {
+    const problem = await prisma.problem.findUnique({
+      where: { slug: spec.slug },
+      include: { testCases: { orderBy: { orderIndex: "asc" } } },
+    });
+    if (!problem || problem.testCases.length === 0) { console.log(`SKIP ${spec.slug} (not seeded)`); return; }
     try {
       const r = await runBatch(
         applyDriver(lang, spec.signature, code), lang,
@@ -194,7 +197,7 @@ async function validate() {
   // --lang py|js validate one language; --lang all (or a bare language name)
   // covers every solution authored for the problem, which is what gates a
   // language appearing in the editorial's picker.
-  async function validateSpec(spec: CatalogProblem) {
+  for (const spec of list) {
     const authored = ALL_LANGUAGES.filter((l) => typeof spec.solutions[l] === "string" && spec.solutions[l]!.length > 0);
     const wanted =
       !langArg ? (["python", "javascript"] as Language[])
@@ -202,31 +205,12 @@ async function validate() {
       : langArg === "js" ? (["javascript"] as Language[])
       : langArg === "all" ? authored
       : authored.filter((l) => l === langArg);
-    if (wanted.length === 0) return;
-    // One read per problem, shared by its languages: a suite is ~5,000 rows.
-    const problem = await prisma.problem.findUnique({
-      where: { slug: spec.slug },
-      select: {
-        timeLimitMs: true,
-        memoryLimitMb: true,
-        testCases: { orderBy: { orderIndex: "asc" }, select: { input: true, expectedOutput: true } },
-      },
-    });
-    if (!problem || problem.testCases.length === 0) { console.log(`SKIP ${spec.slug} (not seeded)`); return; }
     for (const lang of wanted) {
       const code = spec.solutions[lang];
       if (!code) { console.log(`SKIP ${spec.slug} [${lang}] (not authored)`); continue; }
-      await check(spec, problem, lang, code);
+      await check(spec, lang, code);
     }
   }
-
-  // --workers N: N problems at once. The judge runs as many programs as it
-  // has cores (ES_PARALLELISM); more workers than that only queue there.
-  const workers = Math.max(1, parseInt(opt("workers") ?? "1", 10) || 1);
-  let next = 0;
-  await Promise.all(Array.from({ length: workers }, async () => {
-    while (next < list.length) await validateSpec(list[next++]!);
-  }));
   console.log(`\n== ${pass} passed, ${fail} failed`);
   if (failures.length) process.exitCode = 1;
 }

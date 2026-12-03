@@ -114,7 +114,7 @@ int main() {
             "Printing std::numeric_limits<char>::min() shows a character; wrap it in static_cast<int>(...).",
             "digits10 is a static constant, not a function: std::numeric_limits<double>::digits10 with no parentheses.",
           ],
-          // The judge runs C++ on aarch64 Linux (a Graviton box), where `char` is
+          // The study judge (Paiza) runs C++ on aarch64 Linux, where `char` is
           // unsigned (0…255) and `long double` is IEEE binary128 (digits10 33),
           // unlike the x86-64 gcc in the local cpp-lab (−128…127, x87 80-bit,
           // digits10 18). The judge grades learners, so these are its values;

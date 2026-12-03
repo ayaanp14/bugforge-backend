@@ -13,8 +13,8 @@
  *
  *   npx tsx scripts/roadmap-lessons.ts --run [--only two-pointers] [--workers 4]
  *       Runs every code group's four programs on the study judge
- *       (the judge at JUDGE_URL: Clang, OpenJDK, CPython, Node) with
- *       empty stdin and requires each to print the group's
+ *       (STUDY_EXECUTOR, Paiza by default: g++/clang, OpenJDK, CPython,
+ *       Node) with empty stdin and requires each to print the group's
  *       `output` fence exactly (after normalizeOutput: trailing spaces and
  *       blank lines). The gate — a lesson never ships code that does not
  *       compile or prints something else. About a second a program.

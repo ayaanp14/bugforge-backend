@@ -14,7 +14,7 @@ import { acceptanceRates } from "../services/problem-acceptance.js";
 import { assignProblemNumbers } from "../lib/problem-numbers.js";
 import { isCompanyTag } from "../lib/companies.js";
 import { problemCanonicalSlug } from "../lib/problem-canonical.js";
-import { isJudgeLanguage } from "../lib/judge-languages.js";
+import { isJudgeLanguage } from "../lib/judge0.js";
 import { HUB_PAGE_SIZE, hubIndex, hubPage, hubProblems, hubProgress, hubsForTags, relatedProblems, upNextFor } from "../services/problem-hubs.js";
 import { lessonsForTopics } from "../services/roadmap-lessons.js";
 import { forgetProblemSeo, problemSeoText } from "../services/seo.js";

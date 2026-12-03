@@ -6,8 +6,9 @@ import { JWT_SECRET } from "./secrets.js";
  * Cloudflare Turnstile challenge recently, from this network.
  *
  * Two things a visitor can do here cost the platform something per call:
- * the online compiler (a run on the shared code-execution judge, whose few
- * slots every member's Run and Submit also queue for) and the free ATS check (a document parse on the API's main
+ * the online compiler (a run on the shared code-execution engine — Paiza's
+ * free API, whose courtesy throttle every member's Run and Submit also
+ * queue behind) and the free ATS check (a document parse on the API's main
  * thread). Per-address limits cap a person; a script rotating addresses
  * needs a challenge it cannot answer. Asking for one on every run would make
  * the compiler unusable, so the challenge is answered once and the API hands
