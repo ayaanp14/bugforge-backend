@@ -1,3 +1,7 @@
+// JUDGE_URL and JUDGE_TOKEN are read at module load; scripts that reach the
+// judge without touching lib/prisma (which loads .env too) would otherwise
+// run against the localhost default. dotenv never overrides a set variable.
+import "dotenv/config";
 import { createHash } from "node:crypto";
 import { ExecutionEngineError } from "./engine-error.js";
 import { wrapCode, type ExecResult, type ExecSubmission } from "./judge-languages.js";
