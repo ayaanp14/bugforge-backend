@@ -232,14 +232,16 @@ const LANGUAGES: Record<string, LanguageSpec> = {
       args: [
         "/bin/sh",
         "-c",
-        "kotlinc Main.kt -d Main.jar && unzip -p Main.jar META-INF/MANIFEST.MF | sed -n 's/^Main-Class: *//p' | tr -d '\\r' > MainClass && tar -cf Main.tar Main.jar MainClass",
+        // unzip is in the image since 2026-12-03; without it MainClass stays
+        // empty and the run assumes MainKt (every problem driver's).
+        "kotlinc Main.kt -d Main.jar && { unzip -p Main.jar META-INF/MANIFEST.MF 2>/dev/null | sed -n 's/^Main-Class: *//p' | tr -d '\\r' > MainClass; true; } && tar -cf Main.tar Main.jar MainClass",
       ],
       artefact: "Main.tar",
       env: ["JAVA_HOME=/opt/java/openjdk", `JAVA_OPTS=${KOTLINC_JAVA_OPTS}`],
       memoryMb: 2048,
       cpuSeconds: 90,
     },
-    run: ["/bin/sh", "-c", `tar -xmf Main.tar && exec java ${JVM_RUN_FLAGS.join(" ")} -cp Main.jar:${KOTLIN_CLASSPATH} "$(cat MainClass)"`],
+    run: ["/bin/sh", "-c", `tar -xmf Main.tar && c="$(cat MainClass)" && exec java ${JVM_RUN_FLAGS.join(" ")} -cp Main.jar:${KOTLIN_CLASSPATH} "\${c:-MainKt}"`],
     memoryFloorMb: 1024,
   },
   csharp: {
