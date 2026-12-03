@@ -236,6 +236,9 @@ interface GoJudgeResult {
   fileIds?: Record<string, string>;
 }
 
+/** The judge no longer holds a compiled artefact this process remembers (post → runCode). */
+class ArtefactGone extends Error {}
+
 const S = 1_000_000_000;
 const MB = 1024 * 1024;
 
@@ -269,8 +272,14 @@ async function post(cmd: GoJudgeCmd): Promise<GoJudgeResult> {
   }
   if (!response.ok) {
     const text = (await response.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200);
+    // A compiled artefact this process remembers but the judge no longer has:
+    // its file store is in the container and empties on every restart. Not an
+    // outage — runCode compiles again. (Treated as one on 2026-12-03, every
+    // Run of code compiled before a judge redeploy answered 503 until its
+    // cache entry aged out.)
+    if (response.status === 404 && /file does not exist/i.test(text)) throw new ArtefactGone();
     // 401 is a token mismatch between the API and the box — an outage for
-    // everyone until someone fixes the configuration, so not request-only.
+    // everyone until someone fixes the configuration.
     throw new ExecutionEngineError("judge", `HTTP ${response.status} ${text}`.trim());
   }
   const results = (await response.json()) as GoJudgeResult[];
@@ -487,15 +496,24 @@ export async function runCode(submission: ExecSubmission, language: string): Pro
   for (let attempt = 0; ; attempt++) {
     const compiled = await compile(language, spec, spec.compile, source, pch);
     if (!compiled.ok) return compileError(compiled.output);
-    const result = await post({
-      args: spec.run,
-      env,
-      files: pipes(stdin),
-      ...limits,
-      copyIn: { [spec.compile.artefact]: { fileId: compiled.fileId } },
-    });
-    // The artefact is gone (the server restarted, or its file expired a
-    // moment early): compile again, once.
+    let result: GoJudgeResult;
+    try {
+      result = await post({
+        args: spec.run,
+        env,
+        files: pipes(stdin),
+        ...limits,
+        copyIn: { [spec.compile.artefact]: { fileId: compiled.fileId } },
+      });
+    } catch (err) {
+      if (!(err instanceof ArtefactGone)) throw err;
+      if (attempt > 0) throw new ExecutionEngineError("judge", "a freshly compiled program vanished from the judge's file store");
+      artefacts.delete(artefactKey(language, source, pch));
+      continue;
+    }
+    // The artefact is gone (the judge restarted, or its file expired a moment
+    // early) — go-judge says so as a 404 above or as a File Error here:
+    // compile again, once.
     if (result.status === "File Error" && attempt === 0) {
       artefacts.delete(artefactKey(language, source, pch));
       continue;
