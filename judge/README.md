@@ -23,7 +23,7 @@ compiler, Battles. It replaced Judge0, Paiza, Wandbox and Piston on
 
 | | |
 | --- | --- |
-| Instance | `codekairo-judge`, m7g.large (2 vCPU Graviton, 8 GB), Amazon Linux 2023, ap-south-1a |
+| Instance | `codekairo-judge` (`i-070aa71540f817c52`), c7g.xlarge (4 vCPU Graviton, 8 GB, ~$72/month), Amazon Linux 2023, ap-south-1a. The account's standard-instance quota is 8 vCPUs, the API takes 2 |
 | Address | `172.31.40.50:5050`, private, in the API's subnet — the API's `JUDGE_URL` |
 | Security group | `codekairo-judge` (`sg-029d906aee0b1e1ee`): **in** 5050 from the API's group only; **out** 80/443 only |
 | Role | `codekairo-judge`: the SSM agent's permissions and `ssm:GetParameter` on its own token — nothing else |
