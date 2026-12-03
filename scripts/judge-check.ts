@@ -20,7 +20,7 @@
  * Exits 1 if anything fails. Hello-world in all thirteen languages is the
  * compiler starters' gate (scripts/compiler-starters.ts), not repeated here.
  */
-import { runCode } from "../src/lib/judge-engine.js";
+import { checkCppPch, runCode } from "../src/lib/judge-engine.js";
 import type { ExecResult } from "../src/lib/judge-languages.js";
 
 interface Check {
@@ -89,6 +89,14 @@ async function main() {
   const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : null;
   const checks = CHECKS.filter((c) => !only || c.group === only);
   let failed = 0;
+
+  // The precompiled C++ header must fit the engine's flags, or every C++
+  // problem compile quietly takes 1.6 s longer.
+  if (!only || only === "versions") {
+    const pch = await checkCppPch();
+    if (pch !== "ok") failed++;
+    console.log(`${pch === "ok" ? "ok  " : "FAIL"} versions  precompiled C++ header fits the compile flags${pch === "ok" ? "" : ` — ${pch}`}`);
+  }
 
   // A file left by one run must not be there for the next.
   const persistence = only && only !== "security" ? [] : [1];

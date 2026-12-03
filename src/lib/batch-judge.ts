@@ -34,14 +34,57 @@ export interface BatchRunResult {
 const normalize = (v: string | null | undefined) => (v ?? "").trim();
 
 /**
- * The whole suite runs in one execution. Until 2026-12-03 a large suite was
- * split into chunks sized for the public engines' caps (Paiza returned at most
- * 100,000 characters of stdout and took at most 300,000 of stdin), each chunk
- * paying its own compile and run; the self-hosted judge (lib/judge-engine)
- * takes 32 MB of output, and a suite's answers are a few megabytes at most.
- * A program that prints past that is reported as an output-limit failure.
+ * A suite runs in one execution unless its answers are too big for one.
+ * Until 2026-12-03 every large suite was split into chunks sized for the
+ * public engines' caps (Paiza returned at most 100,000 characters of stdout),
+ * each chunk paying its own compile and run. The self-hosted judge
+ * (lib/judge-engine) takes 32 MB of output and every suite but one answers in
+ * under 2.3 MB — so the split now happens only past CHUNK_OUTPUT_BYTES of
+ * expected output: maximum-split-of-positive-even-integers expects 121.5 MB
+ * and came back Wrong Answer when its one run was cut at 32 MB. The chunks
+ * share one compile (the engine caches it) and run side by side.
  */
+const CHUNK_OUTPUT_BYTES = 8 * 1024 * 1024;
+
+/** Split cases so no run's expected answers exceed CHUNK_OUTPUT_BYTES. Order kept. */
+export function chunkByOutput<C extends { expectedOutput: string }>(cases: C[], cap = CHUNK_OUTPUT_BYTES): C[][] {
+  const chunks: C[][] = [];
+  let current: C[] = [];
+  let bytes = 0;
+  for (const c of cases) {
+    // The answer plus its sentinel line; a case alone over the cap still runs.
+    const size = c.expectedOutput.length + 32;
+    if (current.length > 0 && bytes + size > cap) {
+      chunks.push(current);
+      current = [];
+      bytes = 0;
+    }
+    current.push(c);
+    bytes += size;
+  }
+  if (current.length > 0 || chunks.length === 0) chunks.push(current);
+  return chunks;
+}
+
 export async function runBatch(
+  code: string,
+  language: string,
+  cases: BatchCase[],
+  limits: { timeLimitMs: number; memoryLimitMb: number }
+): Promise<BatchRunResult> {
+  const chunks = chunkByOutput(cases);
+  if (chunks.length === 1) return runChunk(code, language, cases, limits);
+  const all = await Promise.all(chunks.map((chunk) => runChunk(code, language, chunk, limits)));
+  const printed = all.map((b) => b.userStdout).filter((s): s is string => Boolean(s));
+  return {
+    perCase: all.flatMap((b) => b.perCase),
+    runtimeMs: all.reduce((sum, b) => sum + b.runtimeMs, 0),
+    memoryKb: Math.max(...all.map((b) => b.memoryKb)),
+    userStdout: printed.length ? printed.join("\n") : null,
+  };
+}
+
+async function runChunk(
   code: string,
   language: string,
   cases: BatchCase[],

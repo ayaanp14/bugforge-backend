@@ -151,6 +151,17 @@ RUN set -eu; \
     php8.1 -v | head -1; ruby -v; mono --version | head -1; clang-14 --version | head -1; \
     clang++-18 --version | head -1; swiftc --version | head -1; JAVA_HOME=/opt/java/openjdk kotlinc -version 2>&1 | tail -1
 
+# The C++ standard library, parsed once: <bits/stdc++.h> under C++20 is
+# 164,352 lines, and parsing it was 2.2 of a problem's 2.8-second compile.
+# The flags must be exactly the engine's (src/lib/judge-engine.ts CPP_PCH,
+# withPch) or clang refuses the file — the engine then compiles without it
+# and logs a warning. Under /usr, so the sandbox's read-only /usr has it.
+RUN set -eu; \
+    header="$(ls /usr/include/*-linux-gnu/c++/13/bits/stdc++.h)"; \
+    mkdir -p /usr/local/lib/codekairo; \
+    clang++-18 -std=c++20 -O2 -x c++-header "$header" -o /usr/local/lib/codekairo/stdc++.h.pch; \
+    ls -la /usr/local/lib/codekairo/stdc++.h.pch
+
 COPY mount.yaml /opt/go-judge/mount.yaml
 WORKDIR /opt/go-judge
 # go-judge reads its settings from ES_* variables (ES_AUTH_TOKEN, ES_PARALLELISM,

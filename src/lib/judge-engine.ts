@@ -312,9 +312,9 @@ function compileOutput(result: GoJudgeResult): string {
   return output.length > MAX_COMPILE_OUTPUT_CHARS ? `${output.slice(0, MAX_COMPILE_OUTPUT_CHARS)}\n… (truncated)` : output;
 }
 
-async function compileFresh(spec: LanguageSpec, step: CompileStep, source: string): Promise<Compiled> {
+async function compileFresh(spec: LanguageSpec, step: CompileStep, source: string, args: string[]): Promise<Compiled> {
   const result = await post({
-    args: step.args,
+    args,
     env: [...BASE_ENV, ...(step.env ?? [])],
     files: pipes(""),
     cpuLimit: step.cpuSeconds * S,
@@ -331,13 +331,58 @@ async function compileFresh(spec: LanguageSpec, step: CompileStep, source: strin
   return { ok: true, fileId };
 }
 
-function compile(language: string, spec: LanguageSpec, step: CompileStep, source: string): Promise<Compiled> {
-  const key = createHash("sha256").update(language).update("\0").update(source).digest("hex");
+// ── C++: the precompiled standard library ───────────────────────────
+//
+// Every C++ problem program opens with `#include <bits/stdc++.h>` (the
+// drivers in lib/driver-codegen and lib/driver-structures put it on line 1),
+// which under C++20 is 164,352 lines for a 100-line program: 2.2 of a Two Sum
+// compile's 2.8 CPU seconds were spent parsing it, measured on the judge on
+// 2026-12-03. The image parses it once (backend/judge/Dockerfile) with these
+// exact flags; -include-pch then loads that instead — 2.8 s → 1.2 s.
+//
+// Only for a program whose first line is that include: the header then comes
+// first either way, so nothing about the program changes, not even its line
+// numbers. A whole program written by a learner (raw: study plans, the online
+// compiler) is left alone — it chose its own headers, and handing it the
+// entire library could clash with its own names.
+const CPP_PCH = "/usr/local/lib/codekairo/stdc++.h.pch";
+const STDCPP_FIRST = /^(?:\s*(?:\/\/[^\n]*)?\n)*\s*#include\s*<bits\/stdc\+\+\.h>/;
+/** What clang says when a PCH does not fit (other flags, a changed header). */
+const PCH_REFUSED = /precompiled header|\.pch\b|PCH file/i;
+let pchRefusalLogged = false;
+
+export function usesPch(language: string, submission: ExecSubmission, source: string): boolean {
+  return language === "cpp" && !submission.raw && STDCPP_FIRST.test(source);
+}
+
+function withPch(args: string[]): string[] {
+  // clang++-18 -std=c++20 -O2 -include-pch <pch> -o Main Main.cpp
+  return [...args.slice(0, 3), "-include-pch", CPP_PCH, ...args.slice(3)];
+}
+
+function artefactKey(language: string, source: string, pch: boolean): string {
+  return createHash("sha256").update(language).update(pch ? "\0pch\0" : "\0").update(source).digest("hex");
+}
+
+function compile(language: string, spec: LanguageSpec, step: CompileStep, source: string, pch: boolean): Promise<Compiled> {
+  const key = artefactKey(language, source, pch);
   const known = artefacts.get(key);
   if (known && Date.now() - known.at < ARTEFACT_TTL_MS) return Promise.resolve({ ok: true, fileId: known.fileId });
   const pending = compiling.get(key);
   if (pending) return pending;
-  const job = compileFresh(spec, step, source)
+  const job = compileFresh(spec, step, source, pch ? withPch(step.args) : step.args)
+    .then((compiled) => {
+      // A header that no longer fits the flags must cost a slower compile,
+      // never a compile error the learner would read as theirs.
+      if (pch && !compiled.ok && PCH_REFUSED.test(compiled.output)) {
+        if (!pchRefusalLogged) {
+          pchRefusalLogged = true;
+          console.warn(`[judge] the precompiled C++ header was refused; compiling without it — rebuild the judge image. ${compiled.output.slice(0, 200)}`);
+        }
+        return compileFresh(spec, step, source, step.args);
+      }
+      return compiled;
+    })
     .then((compiled) => {
       if (compiled.ok) rememberArtefact(key, compiled.fileId);
       return compiled;
@@ -345,10 +390,6 @@ function compile(language: string, spec: LanguageSpec, step: CompileStep, source
     .finally(() => compiling.delete(key));
   compiling.set(key, job);
   return job;
-}
-
-function forgetArtefact(language: string, source: string): void {
-  artefacts.delete(createHash("sha256").update(language).update("\0").update(source).digest("hex"));
 }
 
 // ── Results in the shape every caller reads ──────────────────────────
@@ -442,8 +483,9 @@ export async function runCode(submission: ExecSubmission, language: string): Pro
     return toResult(result, submission);
   }
 
+  const pch = usesPch(language, submission, source);
   for (let attempt = 0; ; attempt++) {
-    const compiled = await compile(language, spec, spec.compile, source);
+    const compiled = await compile(language, spec, spec.compile, source, pch);
     if (!compiled.ok) return compileError(compiled.output);
     const result = await post({
       args: spec.run,
@@ -455,7 +497,7 @@ export async function runCode(submission: ExecSubmission, language: string): Pro
     // The artefact is gone (the server restarted, or its file expired a
     // moment early): compile again, once.
     if (result.status === "File Error" && attempt === 0) {
-      forgetArtefact(language, source);
+      artefacts.delete(artefactKey(language, source, pch));
       continue;
     }
     return toResult(result, submission);
@@ -465,6 +507,31 @@ export async function runCode(submission: ExecSubmission, language: string): Pro
 /** Several runs of one program — compiled once, run side by side. */
 export function runCodeMany(submissions: ExecSubmission[], language: string): Promise<ExecResult[]> {
   return Promise.all(submissions.map((submission) => runCode(submission, language)));
+}
+
+/**
+ * Whether the judge's precompiled C++ header still fits the flags this engine
+ * compiles with: "ok", or what clang said. For the boot log and
+ * scripts/judge-check.ts — a mismatch costs every C++ compile 1.6 s, silently
+ * but for the one warning, so it is worth saying out loud. Never throws.
+ */
+export async function checkCppPch(): Promise<string> {
+  try {
+    const result = await post({
+      args: withPch(["clang++-18", "-std=c++20", "-O2", "-fsyntax-only", "Main.cpp"]),
+      env: BASE_ENV,
+      files: pipes(""),
+      cpuLimit: 20 * S,
+      clockLimit: 40 * S,
+      memoryLimit: 1024 * MB,
+      stackLimit: STACK_LIMIT_BYTES,
+      procLimit: COMPILE_PROC_LIMIT,
+      copyIn: { "Main.cpp": { content: "#include <bits/stdc++.h>\nint main() { std::vector<int> v{1}; return (int)v.size() - 1; }\n" } },
+    });
+    return result.status === "Accepted" ? "ok" : compileOutput(result).slice(0, 300);
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
 }
 
 /** The engine's own version line, for the boot log and the deploy check. Never throws. */

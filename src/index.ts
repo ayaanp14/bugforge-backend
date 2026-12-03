@@ -24,7 +24,7 @@ import companiesRouter from "./routes/companies.js";
 import cohortsRouter from "./routes/cohorts.js";
 import { recoverSubmissionAnalyses } from "./services/submission-analysis.js";
 import { startSemanticIndex } from "./services/semantic-index.js";
-import { judgeVersion } from "./lib/judge-engine.js";
+import { checkCppPch, judgeVersion } from "./lib/judge-engine.js";
 import { recoverBugCoach } from "./services/bug-coach.js";
 import pushRouter from "./routes/push.js";
 import usersRouter from "./routes/users.js";
@@ -1278,11 +1278,14 @@ httpServer.listen(PORT, () => {
   startSemanticIndex();
   // Say at boot whether the code judge answers (lib/judge-engine): a wrong
   // JUDGE_URL or token otherwise shows up only as the first member's 503.
-  void judgeVersion().then((version) =>
-    version
-      ? console.log(`[judge] reachable (go-judge ${version})`)
-      : console.error("[judge] NOT reachable at JUDGE_URL — every Run and Submit will answer 503 until it is"),
-  );
+  void judgeVersion().then(async (version) => {
+    if (!version) {
+      console.error("[judge] NOT reachable at JUDGE_URL — every Run and Submit will answer 503 until it is");
+      return;
+    }
+    const pch = await checkCppPch();
+    console.log(`[judge] reachable (go-judge ${version}); precompiled C++ header: ${pch}`);
+  });
   console.log(`🚀 Backend & WebSocket running on port: ${PORT}`);
   console.log(`   Auth:   POST /api/auth/login`);
   console.log(`   Me:     GET /api/me`);
