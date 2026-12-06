@@ -50,9 +50,25 @@ export function honourDef(kind: unknown): HonourDef | null {
   return typeof kind === "string" && Object.prototype.hasOwnProperty.call(HONOURS, kind) ? HONOURS[kind] : null;
 }
 
+/**
+ * Frame-only Honour kinds (lib/frames.ts FRAME_GRANT_KINDS) that also lift
+ * every quota. The campus ambassadors: the programme page promises them
+ * "Lifetime free access", and the first one was accepted on 2026-12-07 with
+ * no way to give it. The owner's call that day: the ambassador frame carries
+ * the access, rather than an Elite subscription ending in 2099 (a billing
+ * page showing a plan nobody paid for) or the Founding Member honour (a
+ * gold frame and a celebration that say something untrue of them). One row
+ * is then the role, the frame and the access, and revoking it ends all three.
+ *
+ * Written out rather than imported from lib/frames.ts to keep this file
+ * import-free (see the header); honours.test.ts pins it to
+ * HONOUR_FRAMES.ambassador.kind so the two cannot drift.
+ */
+export const LIFETIME_FRAME_KINDS: readonly string[] = ["frame_ambassador"];
+
 /** Whether any of these held kinds lifts every quota. */
 export function grantsLifetimeAccess(kinds: Iterable<string>): boolean {
-  for (const kind of kinds) if (honourDef(kind)?.lifetimeAccess) return true;
+  for (const kind of kinds) if (honourDef(kind)?.lifetimeAccess || LIFETIME_FRAME_KINDS.includes(kind)) return true;
   return false;
 }
 

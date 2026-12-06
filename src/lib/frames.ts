@@ -100,7 +100,9 @@ export const CONNECTOR_TIERS = [
  * Frames that stand for an Honour row (lib/honours.ts): the two that existed
  * before the picker, and three given by hand through scripts/grant-honour.ts
  * or the admin Honours tab. The hand-given three are not HONOURS kinds —
- * they carry no celebration, mail, lifetime access or star; only the frame.
+ * they carry no celebration, mail or star; only the frame — except that the
+ * ambassador's also lifts every quota (lib/honours.ts LIFETIME_FRAME_KINDS,
+ * since 2026-12-07: the programme promises its ambassadors lifetime access).
  */
 export const HONOUR_FRAMES = {
   founding: { kind: "founding_member", name: "Founding Member", how: "Given to the first members who built their practice on CodeKairo." },

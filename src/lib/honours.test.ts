@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { grantsLifetimeAccess, honourDef, isHonourShareAction, parseHonourFeedback, parseHonourees } from "./honours.js";
+import { LIFETIME_FRAME_KINDS, grantsLifetimeAccess, honourDef, isHonourShareAction, parseHonourFeedback, parseHonourees } from "./honours.js";
+import { HONOUR_FRAMES } from "./frames.js";
 import { honourHtml, honourSubject, honourText } from "./honour-mail.js";
 
 test("only known kinds resolve, and the founding member lifts every quota", () => {
@@ -10,6 +11,12 @@ test("only known kinds resolve, and the founding member lifts every quota", () =
   assert.equal(grantsLifetimeAccess(["founding_member"]), true);
   assert.equal(grantsLifetimeAccess(["nope"]), false);
   assert.equal(grantsLifetimeAccess([]), false);
+});
+
+test("the campus ambassador frame lifts every quota; the other frame-only kinds do not", () => {
+  assert.deepEqual(LIFETIME_FRAME_KINDS, [HONOUR_FRAMES.ambassador.kind]);
+  assert.equal(grantsLifetimeAccess([HONOUR_FRAMES.ambassador.kind]), true);
+  assert.equal(grantsLifetimeAccess([HONOUR_FRAMES.champion.kind, HONOUR_FRAMES.contributor.kind, HONOUR_FRAMES["diwali-2026"].kind]), false);
 });
 
 test("a grant's names: emails or usernames, @ dropped, lower-cased, de-duplicated", () => {
