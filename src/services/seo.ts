@@ -2669,6 +2669,9 @@ const PROBLEM_PAGES_REVISED = new Date("2026-11-14T00:00:00Z");
  */
 const APTITUDE_PAGES_REVISED = new Date("2026-11-17T00:00:00Z");
 
+/** Off since 2026-12-07 — see the aptitude case of the sitemap below. */
+const APTITUDE_QUESTIONS_IN_SITEMAP = false as boolean;
+
 function urlset(entries: Array<{ path: string; lastmod?: Date | null }>): string {
   const rows = entries.map((e) => {
     const loc = `    <loc>${escapeXml(SITE_ORIGIN + e.path)}</loc>`;
@@ -2726,8 +2729,20 @@ export function sitemapXml(name: string): Promise<string | null> {
         // for all 1,164 that moved with each seed — a lastmod that changes
         // when nothing did teaches a crawler to ignore it (2026-10-01). The
         // date the pages themselves last changed instead, as for problems.
-        const rows = await prisma.aptitudeQuestion.findMany({ select: { slug: true }, orderBy: { slug: "asc" } });
-        return urlset(rows.filter((r) => !(r.slug in APTITUDE_CANONICAL)).map((r) => ({ path: `/aptitude/q/${r.slug}`, lastmod: APTITUDE_PAGES_REVISED })));
+        //
+        // Empty since 2026-12-07: the question pages tell Google alone not to
+        // index them (`googlebot: noindex`, the frontend's lib/seo/routes
+        // `notForGoogle` says why), and a sitemap lists only what should be
+        // indexed. Kept as an empty file rather than dropped, because Search
+        // Console has it submitted and a missing sitemap reads as an error.
+        // Bing still finds every question through the topic pages, which
+        // link them all. To bring them back, return the rows below again
+        // and drop `notForGoogle`.
+        if (APTITUDE_QUESTIONS_IN_SITEMAP) {
+          const rows = await prisma.aptitudeQuestion.findMany({ select: { slug: true }, orderBy: { slug: "asc" } });
+          return urlset(rows.filter((r) => !(r.slug in APTITUDE_CANONICAL)).map((r) => ({ path: `/aptitude/q/${r.slug}`, lastmod: APTITUDE_PAGES_REVISED })));
+        }
+        return urlset([]);
       }
       case "tests": {
         // The placement patterns and the skill tests: both are tests a
