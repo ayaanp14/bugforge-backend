@@ -74,6 +74,7 @@ import { todayContest } from "./services/daily-contest.js";
 import { optionalAuth } from "./middleware/auth.js";
 import { addKickedUser, kickedUserIdsOf } from "./lib/room-kicks.js";
 import { platformGuard } from "./middleware/platformGuard.js";
+import unsubscribeRouter from "./routes/unsubscribe.js";
 import { displayNameOf } from "./lib/display-name.js";
 import { readEmail, readUsername } from "./lib/identity.js";
 import { securityHeaders } from "./middleware/security-headers.js";
@@ -924,6 +925,11 @@ app.use(generalLimiter);
  * JSON parser so this one path wins; every other route is unaffected.
  */
 app.use("/api/billing/webhook", express.raw({ type: "*/*", limit: "1mb" }));
+
+// A reminder's one-click unsubscribe (routes/unsubscribe.ts): posted by Gmail
+// and Yahoo themselves, who cannot sign it — the HMAC in the link is the proof.
+// Ahead of the guard for that reason, behind the limiter like everything else.
+app.use("/api/email/unsubscribe", unsubscribeRouter);
 
 // Strict Platform Guard
 app.use(platformGuard);

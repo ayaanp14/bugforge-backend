@@ -1,5 +1,5 @@
 import type { ChallengePurpose } from "./otp-store.js";
-import { brevoConfigured, isReservedAddress, sendTransactional } from "./brevo.js";
+import { isReservedAddress, mailConfigured, mailRoad, sendTransactional } from "./mail.js";
 import { codeHtml, codeSubject, codeText } from "./auth-mail-copy.js";
 import { welcomeHtml, welcomeSubject, welcomeText, type SignInRoad, type WelcomeRecipient } from "./welcome-mail-copy.js";
 
@@ -9,8 +9,8 @@ import { welcomeHtml, welcomeSubject, welcomeText, type SignInRoad, type Welcome
  * Three roads, tried in order, because the deployments are at different
  * stages and a sign-up must not depend on which:
  *
- *  1. **Brevo** (`BREVO_API_KEY`), which is how codes actually go out. The
- *     message is composed here — subject, HTML and text in auth-mail-copy —
+ *  1. **The mail providers** (lib/mail.ts: Amazon SES, then Brevo), which
+ *     is how codes actually go out. The message is composed here — subject, HTML and text in auth-mail-copy —
  *     so the wording lives in this repository rather than in a form on
  *     someone's dashboard, and changes with a commit.
  *  2. **The hosted flow** (`OTP_FLOW_URL`), the previous arrangement, kept
@@ -93,7 +93,7 @@ export async function sendAuthCode(email: string, otp: string, purpose: Challeng
     return false;
   }
 
-  // A reserved test domain (lib/brevo isReservedAddress) can receive nothing:
+  // A reserved test domain (lib/mail isReservedAddress) can receive nothing:
   // no provider or flow is tried. Outside production the code is printed, as
   // when no delivery is configured, so a local test account can be verified.
   if (isReservedAddress(email)) {
@@ -102,7 +102,7 @@ export async function sendAuthCode(email: string, otp: string, purpose: Challeng
     return true;
   }
 
-  if (brevoConfigured(env)) {
+  if (mailConfigured(env)) {
     const sent = await sendTransactional(
       {
         to: email,
@@ -117,7 +117,7 @@ export async function sendAuthCode(email: string, otp: string, purpose: Challeng
     // Fall through rather than fail: a key that has hit its daily cap or a
     // provider having a bad minute should not lock out a sign-up when the
     // flow is still configured. The reason is already in the log.
-    console.error(`[auth] Brevo did not accept the ${purpose} code; trying the flow`);
+    console.error(`[auth] no provider accepted the ${purpose} code; trying the flow`);
   }
 
   const flowUrl = env["OTP_FLOW_URL"] || (isProd ? LEGACY_OTP_FLOW_URL : "");
@@ -149,17 +149,17 @@ export async function sendAuthCode(email: string, otp: string, purpose: Challeng
 }
 
 /**
- * Sends the welcome mail. Resolves true when Brevo accepted it; never throws.
+ * Sends the welcome mail. Resolves true when a provider accepted it; never throws.
  *
- * Brevo only. The two hosted flows are not fallbacks here: OTP_FLOW_URL
+ * The providers only (lib/mail.ts). The two hosted flows are not fallbacks here: OTP_FLOW_URL
  * renders a code, and a welcome that could not be mailed is not worth
  * rescuing the way a code is — nobody is locked out without it, and the
  * in-app welcome notification is written regardless.
  */
 export async function sendWelcome(person: WelcomeRecipient, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
   if (isReservedAddress(person.email)) return false;
-  if (!brevoConfigured(env)) {
-    if (env["NODE_ENV"] !== "production") console.log(`[auth] welcome mail for ${person.email} not sent (BREVO_API_KEY is not set)`);
+  if (!mailConfigured(env)) {
+    if (env["NODE_ENV"] !== "production") console.log(`[auth] welcome mail for ${person.email} not sent (no mail provider: SES is off and BREVO_API_KEY is not set)`);
     return false;
   }
   return sendTransactional(
@@ -227,14 +227,15 @@ export function emailVerificationRequired(env: NodeJS.ProcessEnv = process.env):
  * restarted, and spends the session pretending to send.
  */
 function announceCodeRoad(env: NodeJS.ProcessEnv = process.env): void {
-  if (brevoConfigured(env)) {
-    console.log(`[auth] one-time codes → Brevo, from ${env["MAIL_FROM_EMAIL"] || "no-reply@codekairo.com"}`);
+  const road = mailRoad(env);
+  if (road.length) {
+    console.log(`[auth] one-time codes → ${road.join(", then ")}, from ${env["MAIL_FROM_EMAIL"] || "no-reply@codekairo.com"}`);
   } else if (env["OTP_FLOW_URL"]) {
-    console.log("[auth] one-time codes → OTP_FLOW_URL (set BREVO_API_KEY to send them directly)");
+    console.log("[auth] one-time codes → OTP_FLOW_URL (no mail provider: SES is off and BREVO_API_KEY is not set)");
   } else if (IS_PROD) {
-    console.warn("[auth] one-time codes → the flow URL published in this repository. Set BREVO_API_KEY.");
+    console.warn("[auth] one-time codes → the flow URL published in this repository. SES is off and BREVO_API_KEY is not set.");
   } else {
-    console.warn("[auth] one-time codes → this console. NOTHING IS MAILED. Set BREVO_API_KEY in .env and restart to send for real.");
+    console.warn("[auth] one-time codes → this console. NOTHING IS MAILED. Set SES=on or BREVO_API_KEY in .env and restart to send for real.");
   }
 }
 announceCodeRoad();

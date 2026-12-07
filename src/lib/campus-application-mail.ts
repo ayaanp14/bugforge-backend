@@ -1,5 +1,5 @@
 import { escapeHtml } from "./mail-design.js";
-import type { TransactionalEmail } from "./brevo.js";
+import type { TransactionalEmail } from "./mail.js";
 
 /**
  * The mail the team gets when someone applies to the ambassador programme

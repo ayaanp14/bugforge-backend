@@ -1,9 +1,9 @@
 /**
  * Outbound mail — the reminders (streak at risk, daily kata, weekly digest).
  *
- * Brevo first (`BREVO_API_KEY`, lib/brevo), the hosted flow second
- * (`EMAIL_WEBHOOK_URL`), the same order the one-time codes use in
- * auth-mail.ts, so one provider serves both and neither depends on which
+ * The mail providers first (lib/mail.ts: Amazon SES, then Brevo), the hosted
+ * flow second (`EMAIL_WEBHOOK_URL`), the same order the one-time codes use
+ * in auth-mail.ts, so one provider serves both and neither depends on which
  * deployment has been wired.
  *
  * Having neither is a deliberate state, not a failure: local development and
@@ -14,7 +14,7 @@
  * over, and the caller counts the outcome instead.
  */
 
-import { brevoConfigured, isReservedAddress, sendTransactional } from "./brevo.js";
+import { isReservedAddress, mailConfigured, sendTransactional } from "./mail.js";
 
 export interface OutboundEmail {
   to: string;
@@ -25,6 +25,8 @@ export interface OutboundEmail {
   html?: string;
   /** What this is — "streak_at_risk", "weekly_digest" — for the flow to branch on and for unsubscribe footers. */
   kind: string;
+  /** Extra message headers — List-Unsubscribe on the reminders (lib/unsubscribe.ts). */
+  headers?: Record<string, string>;
 }
 
 const SEND_TIMEOUT_MS = 10_000;
@@ -38,7 +40,7 @@ function escapeHtml(s: string): string {
 }
 
 export function emailEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return brevoConfigured(env) || Boolean(env["EMAIL_WEBHOOK_URL"]);
+  return mailConfigured(env) || Boolean(env["EMAIL_WEBHOOK_URL"]);
 }
 
 /**
@@ -47,10 +49,10 @@ export function emailEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
  * the caller counts the outcome instead.
  */
 export async function sendEmail(mail: OutboundEmail, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
-  // A reserved test domain (lib/brevo isReservedAddress) can receive nothing —
-  // neither Brevo nor the flow is handed it; the caller counts it unsent.
+  // A reserved test domain (lib/mail isReservedAddress) can receive nothing —
+  // no provider nor the flow is handed it; the caller counts it unsent.
   if (isReservedAddress(mail.to)) return false;
-  if (brevoConfigured(env)) {
+  if (mailConfigured(env)) {
     const sent = await sendTransactional(
       {
         to: mail.to,
@@ -61,6 +63,7 @@ export async function sendEmail(mail: OutboundEmail, env: NodeJS.ProcessEnv = pr
         html: mail.html ?? `<pre style="font:15px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;white-space:pre-wrap">${escapeHtml(mail.text)}</pre>`,
         text: mail.text,
         tags: ["reminder", mail.kind],
+        ...(mail.headers ? { headers: mail.headers } : {}),
       },
       env,
     );
@@ -72,7 +75,7 @@ export async function sendEmail(mail: OutboundEmail, env: NodeJS.ProcessEnv = pr
   if (!url) {
     if (!announcedDisabled) {
       announcedDisabled = true;
-      console.log("[email] no BREVO_API_KEY and no EMAIL_WEBHOOK_URL — reminder mail is skipped (in-app notifications still go out)");
+      console.log("[email] no mail provider (SES off, no BREVO_API_KEY) and no EMAIL_WEBHOOK_URL — reminder mail is skipped (in-app notifications still go out)");
     }
     return false;
   }

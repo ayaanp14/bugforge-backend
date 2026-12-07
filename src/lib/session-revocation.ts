@@ -1,7 +1,7 @@
 import { prisma } from "./prisma.js";
 import { broadcastSignal, onSignal } from "./cache.js";
 import type { Job } from "./scheduler.js";
-import { isReservedAddress } from "./brevo.js";
+import { isReservedAddress } from "./mail.js";
 import { closeReplacedSockets } from "./realtime.js";
 
 /**
@@ -183,7 +183,7 @@ onSignal(REPLACED_SIGNAL, (payload) => {
  * second, is not. Never moved backwards, so a reset that stamped later stands.
  * The older sessions' open sockets are closed here and on every instance.
  *
- * Reserved test addresses (`*@codekairo.test`, lib/brevo isReservedAddress)
+ * Reserved test addresses (`*@codekairo.test`, lib/mail isReservedAddress)
  * are left alone: the Playwright suite signs one account in from several
  * places at once, and such an address can never verify its email, so it can
  * never sign in on production anyway.

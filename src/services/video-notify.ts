@@ -1,7 +1,7 @@
 /**
  * A mail to the owner when a daily video run ends: posted, held for a check, or
  * failed (the owner's ask, 2026-11-10, after a run failed at 15:01 and was only
- * seen on the campaign page). Sent through Brevo (lib/brevo.ts) to the addresses
+ * seen on the campaign page). Sent through the mail providers (lib/mail.ts) to the addresses
  * in VIDEO_NOTIFY_EMAIL (comma-separated; unset means no mail). The address lives
  * in the server's environment, not here, because this repository is public.
  *
@@ -10,7 +10,7 @@
  * repeating "failed" sends nothing, and a re-run that then posts mails again.
  */
 import type { VideoRun } from "@prisma/client";
-import { isReservedAddress, sendTransactional } from "../lib/brevo.js";
+import { isReservedAddress, sendTransactional } from "../lib/mail.js";
 import { CAMPAIGN_URL } from "../lib/sites.js";
 
 const recipients = () =>

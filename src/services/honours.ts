@@ -1,5 +1,5 @@
 import { prisma } from "../lib/prisma.js";
-import { brevoConfigured, isReservedAddress, sendTransactional } from "../lib/brevo.js";
+import { mailConfigured, isReservedAddress, sendTransactional } from "../lib/mail.js";
 import { HONOURS, HONOUR_KINDS, grantsLifetimeAccess, honourDef, type HonourShareAction } from "../lib/honours.js";
 import { honourHtml, honourSubject, honourText } from "../lib/honour-mail.js";
 import { FRAME_GRANT_KINDS, frameGrantName, isFrameGrantKind } from "../lib/frames.js";
@@ -38,7 +38,7 @@ function forgetHolder(userId: string): void {
 
 /**
  * Sends the honour's mail to a holder and stamps `mailedAt` when the provider
- * took it. Never throws (lib/brevo); false with no key, a reserved address or
+ * took it. Never throws (lib/mail); false with no key, a reserved address or
  * a refusal — the reason is in the log.
  */
 export async function mailHonour(honourId: string): Promise<boolean> {
@@ -48,8 +48,8 @@ export async function mailHonour(honourId: string): Promise<boolean> {
   });
   const email = row?.user.email;
   if (!row || !email || isReservedAddress(email)) return false;
-  if (!brevoConfigured()) {
-    console.log(`[honours] mail for ${email} not sent (BREVO_API_KEY is not set)`);
+  if (!mailConfigured()) {
+    console.log(`[honours] mail for ${email} not sent (no mail provider configured)`);
     return false;
   }
   const person = { email, name: row.user.name, username: row.user.username };

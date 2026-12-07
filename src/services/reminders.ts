@@ -41,6 +41,7 @@ import { mockTestFor } from "../lib/onboarding-plan.js";
 import { reviewDue } from "./review-reminders.js";
 import { cohortDigestLines } from "./cohorts.js";
 import { REFERRAL_REWARDS } from "../lib/referrals.js";
+import { isUnsubscribeKind, unsubscribeHeaders, unsubscribeUrl } from "../lib/unsubscribe.js";
 
 const FRONTEND_URL = (process.env["FRONTEND_URL"] ?? "http://localhost:3000").replace(/\/+$/, "");
 const DAY_MS = 86_400_000;
@@ -241,7 +242,7 @@ interface Recipient {
 }
 
 /** Send with bounded concurrency; returns how many the flow accepted. */
-async function mailAll(kind: string, targets: Array<{ to: string; subject: string; text: string }>): Promise<number> {
+async function mailAll(kind: string, targets: Array<{ to: string; subject: string; text: string; headers?: Record<string, string> }>): Promise<number> {
   let sent = 0;
   let next = 0;
   const worker = async () => {
@@ -270,10 +271,23 @@ async function deliver(
   );
   if (!email || fresh.length === 0) return { notified: fresh.length, mailed: 0 };
   const freshSet = new Set(fresh);
+  const kind = type.replace(/_\d.*$/, "");
+  // Every mailed kind carries its one-click unsubscribe (lib/unsubscribe.ts):
+  // the header for the mail client's own button, and the same link at the
+  // foot of the text for anyone whose client shows no button.
   const targets = batch
     .filter((r) => freshSet.has(r.userId) && r.email)
-    .map((r) => ({ to: r.email as string, subject: r.content.subject, text: r.content.text }));
-  const mailed = await mailAll(type.replace(/_\d.*$/, ""), targets);
+    .map((r) =>
+      isUnsubscribeKind(kind)
+        ? {
+            to: r.email as string,
+            subject: r.content.subject,
+            text: `${r.content.text}\nUnsubscribe in one click: ${unsubscribeUrl(r.userId, kind)}`,
+            headers: unsubscribeHeaders(r.userId, kind),
+          }
+        : { to: r.email as string, subject: r.content.subject, text: r.content.text },
+    );
+  const mailed = await mailAll(kind, targets);
   return { notified: fresh.length, mailed };
 }
 

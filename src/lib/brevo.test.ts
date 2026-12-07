@@ -1,13 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { brevoConfigured, isReservedAddress, sendTransactional } from "./brevo.js";
+import { brevoConfigured } from "./brevo.js";
+import { isReservedAddress, sendTransactional } from "./mail.js";
 import { resetAddressBudgets, sendAuthCode, sendWelcome } from "./auth-mail.js";
 import { sendEmail } from "./email.js";
 import { codeHtml, codeSubject, codeText } from "./auth-mail-copy.js";
 
 /**
- * The provider contract, pinned without a network: every case here replaces
+ * The Brevo provider contract, pinned without a network through lib/mail's
+ * sendTransactional (SES is off outside production, so Brevo is the road
+ * these environments take): every case here replaces
  * global fetch. What matters is the shape Brevo is handed (it answers 400 on
  * a wrong one) and that a failure is swallowed rather than thrown — both
  * callers treat "not sent" as an outcome, not an error.

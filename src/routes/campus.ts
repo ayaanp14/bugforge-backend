@@ -4,7 +4,7 @@ import { optionalAuth } from "../middleware/auth.js";
 import { publicFormLimiter } from "../middleware/rate-limit.js";
 import { BOT_SIGNAL_ERROR, botSignal } from "../lib/bot-check.js";
 import { CAMPUS_APPLIED, createNotificationOnce } from "../services/notifications.js";
-import { sendTransactional } from "../lib/brevo.js";
+import { sendTransactional } from "../lib/mail.js";
 import { campusApplicationMail, type CampusApplication } from "../lib/campus-application-mail.js";
 import { FRONTEND_URL } from "../lib/sites.js";
 
