@@ -2733,11 +2733,13 @@ export function sitemapXml(name: string): Promise<string | null> {
         // Empty since 2026-12-07: the question pages tell Google alone not to
         // index them (`googlebot: noindex`, the frontend's lib/seo/routes
         // `notForGoogle` says why), and a sitemap lists only what should be
-        // indexed. Kept as an empty file rather than dropped, because Search
-        // Console has it submitted and a missing sitemap reads as an error.
+        // indexed. Still answered (an old link to it is not a 404), but not
+        // listed in sitemap.xml (the frontend's vite.config.ts
+        // CONTENT_SITEMAPS) and removed from Search Console: Google refuses
+        // a <urlset> with no <url> as "Missing XML tag" (2026-12-08).
         // Bing still finds every question through the topic pages, which
-        // link them all. To bring them back, return the rows below again
-        // and drop `notForGoogle`.
+        // link them all. To bring them back, return the rows below again,
+        // drop `notForGoogle` and list the sitemap again.
         if (APTITUDE_QUESTIONS_IN_SITEMAP) {
           const rows = await prisma.aptitudeQuestion.findMany({ select: { slug: true }, orderBy: { slug: "asc" } });
           return urlset(rows.filter((r) => !(r.slug in APTITUDE_CANONICAL)).map((r) => ({ path: `/aptitude/q/${r.slug}`, lastmod: APTITUDE_PAGES_REVISED })));
