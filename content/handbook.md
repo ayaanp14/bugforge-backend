@@ -602,6 +602,7 @@ Each line: duration · questions · negative marking · sectional or free timing
   - **Tournament reminders** (Battles) — 24 hours and 1 hour before a tournament you are entered in, in-app and email; see *Tournaments*. Not covered by these switches.
   - Verification and password-reset emails, and the one-time welcome email, cannot be switched off.
 - Each reminder is sent at most once per period, and only if the switch is on.
+- **Product news** by email: now and then (at most a couple a month) a mail about what is new on CodeKairo. It is not sent to an account with the weekly digest switched off, and every one has a one-click unsubscribe link that stops product news for good (reminders are separate).
 - **Notifications on this device** (push): a switch at the end of the Reminders section, per browser, applied at once (not with Save profile). On, these also arrive as system notifications even with CodeKairo closed: streak at risk, today's problem, study plan due, skill reviews, tournament reminders, and replies, comments, mentions, an accepted answer and new followers. Not while you have CodeKairo open in a tab — the bell has them then. Clicking one opens the page it is about. Signing out turns it off on that browser. If the switch is greyed out, notifications are blocked for the site in the browser's site settings. On iPhone and iPad it works only after adding CodeKairo to the Home Screen and opening it from there. Duel matches are not pushed.
 
 ## Plans, billing and allowances
