@@ -1,3 +1,5 @@
+import type { ProblemTutorial } from "../problem-intro.js";
+
 /**
  * The problem workbench's first screen as data: what ProblemDescription and
  * the editor show a visitor, in their order — the number beside the h1, the
@@ -28,6 +30,11 @@ export interface ProblemView {
   markdown: string;
   /** The judge's typed signature, as the problem payload carries it, or null. */
   signature: ProblemViewSignature | null;
+  /**
+   * The animation the visitor's line under the lead links to (lib/problem-intro
+   * problemTutorial — the payload's `tutorial`, so both frames agree).
+   */
+  tutorial: ProblemTutorial | null;
 }
 
 export interface ProblemViewSignature {

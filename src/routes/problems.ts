@@ -17,6 +17,7 @@ import { problemCanonicalSlug } from "../lib/problem-canonical.js";
 import { isJudgeLanguage } from "../lib/judge0.js";
 import { HUB_PAGE_SIZE, hubIndex, hubPage, hubProblems, hubProgress, hubsForTags, relatedProblems, upNextFor } from "../services/problem-hubs.js";
 import { lessonsForTopics } from "../services/roadmap-lessons.js";
+import { problemTutorial } from "../lib/problem-intro.js";
 import { forgetProblemSeo, problemSeoText } from "../services/seo.js";
 import { forgetJudgeSuite } from "../lib/test-suite-cache.js";
 import { isDuplicateKey } from "../lib/seat-claim.js";
@@ -34,7 +35,8 @@ const router = Router();
  */
 // v3: the payload carries the problem's `number` (2026-10-03).
 // v6: `related` is ranked by meaning (services/problem-hubs relatedProblems, 2026-12-03).
-export const PROBLEM_KEY_PREFIX = "problem:v6:";
+// v7: `tutorial`, the animation the visitor's line under the lead links to (2026-12-08).
+export const PROBLEM_KEY_PREFIX = "problem:v7:";
 const problemKey = (slug: string) => `${PROBLEM_KEY_PREFIX}${slug}`;
 
 /**
@@ -539,6 +541,7 @@ router.get("/:slug", optionalAuth, browserCache(SEEDED_CONTENT_MAX_AGE, { shared
       // The editorial is read only for its idea — the meta description's
       // lead — and never ships here (it has its own endpoint, /:slug/editorial).
       const { numbering, editorial, ...statement } = problem;
+      const lessons = await lessonsForTopics(hubs.topics.map((t) => t.slug));
       const seoText = await problemSeoText({ title: problem.title, difficulty: problem.difficulty, description: problem.description, editorial, tags }, hubs);
       return {
         ...statement,
@@ -555,8 +558,10 @@ router.get("/:slug", optionalAuth, browserCache(SEEDED_CONTENT_MAX_AGE, { shared
         topics: tags.filter((t) => !isCompanyTag(t)),
         related,
         hubs,
-        // The roadmap tutorials for its topics ("Learn the technique").
-        lessons: await lessonsForTopics(hubs.topics.map((t) => t.slug)),
+        // The roadmap tutorials for its topics ("Learn the technique"), and
+        // the one animation the visitor's line under the lead links to.
+        lessons,
+        tutorial: problemTutorial(lessons, hubs.topics[0]),
         // The address the page's canonical names: its own, or the first copy
         // of a problem the catalogue carries twice (lib/problem-canonical).
         canonicalSlug: problemCanonicalSlug(problem.slug),

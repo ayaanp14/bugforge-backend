@@ -27,7 +27,7 @@ import { escapeHtml, markdownOutline, markdownToHtml } from "../lib/markdown-htm
 import { BUG_HUBS, bugHub } from "../lib/bug-hubs.js";
 import { isCompanyTag } from "../lib/companies.js";
 import { PROBLEM_CANONICAL, problemCanonicalSlug } from "../lib/problem-canonical.js";
-import { editorialIdea, problemDescription, problemIntro } from "../lib/problem-intro.js";
+import { editorialIdea, problemDescription, problemIntro, problemTutorial } from "../lib/problem-intro.js";
 import { renamedCompanyHubSlug } from "../lib/problem-topics.js";
 import { TEST_GUIDES } from "../lib/test-guides.js";
 import { isSkillLevel, LEVEL_LABEL, SKILL_GROUPS, SKILLS, skillDef, skillTopic } from "../lib/skill-catalog.js";
@@ -852,7 +852,7 @@ const SOLUTION_NAMES: Record<string, string> = {
   python: "Python", ruby: "Ruby", rust: "Rust", swift: "Swift", typescript: "TypeScript",
 };
 
-const problemHeadKey = (slug: string) => `seo:head:problem:v5:${slug}`;
+const problemHeadKey = (slug: string) => `seo:head:problem:v6:${slug}`;
 
 /**
  * A problem's lead sentence and meta description (lib/problem-intro): the
@@ -996,6 +996,7 @@ function problemHead(slug: string): Promise<PageHead | null> {
       // What the example figures are sized from (lib/seo-views/problem: DiagramContext's facts + signature).
       markdown: p.description,
       signature: problemViewSignature(p.signature),
+      tutorial: problemTutorial(lessons, primary),
     };
     return {
       path: `/problems/${slug}`,

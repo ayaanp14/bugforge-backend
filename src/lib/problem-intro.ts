@@ -128,3 +128,30 @@ function lowerTopic(t: string): string {
   const keep = words.some((w) => /^[A-Z0-9]{2,}$/.test(w) || /[A-Z].*'/.test(w));
   return keep ? t : t.toLowerCase();
 }
+
+/** The animation a problem's page links to near its top (frontend content/problem-guide). */
+export interface ProblemTutorial {
+  kind: "lesson" | "walkthrough";
+  title: string;
+  href: string;
+}
+
+/**
+ * What teaches a problem's first topic, as an animation: the roadmap
+ * tutorial for it when one exists (figures first, lib/lesson-figures), else
+ * the topic hub's step-by-step walkthrough (every topic hub has one —
+ * walkthroughs.test.ts), else nothing. Lessons arrive first topic first
+ * (services/roadmap-lessons lessonsForTopics). One rule for the payload
+ * (routes/problems.ts) and the static view (services/seo.ts problemHead),
+ * so the line a visitor sees before and after the app mounts is the same.
+ * Added 2026-12-08: the tutorial link sat at the foot of the statement.
+ */
+export function problemTutorial(
+  lessons: ReadonlyArray<{ slug: string; title: string }>,
+  topic: { slug: string; label: string } | undefined,
+): ProblemTutorial | null {
+  const lesson = lessons[0];
+  if (lesson) return { kind: "lesson", title: lesson.title, href: `/roadmap/${lesson.slug}` };
+  if (topic) return { kind: "walkthrough", title: topic.label, href: `/challenges/${topic.slug}#walkthrough` };
+  return null;
+}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { editorialIdea, joinAnd, problemDescription, problemIntro } from "./problem-intro.js";
+import { editorialIdea, joinAnd, problemDescription, problemIntro, problemTutorial } from "./problem-intro.js";
 
 test("joinAnd", () => {
   assert.equal(joinAnd([]), "");
@@ -43,4 +43,15 @@ test("problemIntro states facts, never the approach", () => {
     problemIntro({ title: "Network Delay Time", difficulty: "Medium", topics: ["Dijkstra's Algorithm", "BFS"], companies: [] }),
     "Network Delay Time is a medium coding problem on Dijkstra's Algorithm and BFS.",
   );
+});
+
+test("problemTutorial: the roadmap tutorial first, the hub's walkthrough next, else none", () => {
+  const topic = { slug: "two-pointers", label: "Two Pointers" };
+  assert.deepEqual(problemTutorial([{ slug: "two-pointers-technique", title: "Two Pointers Technique" }, { slug: "x", title: "X" }], topic), {
+    kind: "lesson",
+    title: "Two Pointers Technique",
+    href: "/roadmap/two-pointers-technique",
+  });
+  assert.deepEqual(problemTutorial([], topic), { kind: "walkthrough", title: "Two Pointers", href: "/challenges/two-pointers#walkthrough" });
+  assert.equal(problemTutorial([], undefined), null);
 });
