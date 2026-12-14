@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { applicantLink, campusApplicationMail, type CampusApplication } from "./campus-application-mail.js";
+import { applicantLink, campusApplicationMail, campusApplicationNotice, type CampusApplication } from "./campus-application-mail.js";
 
 const APP: CampusApplication = {
   name: "Asha Rao",
@@ -57,4 +57,13 @@ test("only http(s) profile values become links", () => {
   for (const value of ["@asha", "asha rao", "javascript:alert(1)", "data:text/html,x", "", null]) {
     assert.equal(applicantLink(value), null, String(value));
   }
+});
+
+test("the admins' bell notice names the applicant and college, one type per application", () => {
+  const notice = campusApplicationNotice({ ...APP, name: "Asha\nRao", city: "Tiruchirappalli" }, "app1");
+  assert.equal(notice.type, "campus_application:app1");
+  assert.equal(notice.title, "New ambassador application: Asha Rao");
+  assert.equal(notice.body, "NIT Trichy, Tiruchirappalli. Open the admin panel to review it.");
+  assert.equal(notice.href, "/admin?tab=ambassadors");
+  assert.equal(campusApplicationNotice(APP, "app1").body, "NIT Trichy. Open the admin panel to review it.");
 });

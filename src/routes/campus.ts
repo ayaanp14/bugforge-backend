@@ -1,11 +1,12 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
-import { optionalAuth } from "../middleware/auth.js";
+import { adminEmails, optionalAuth } from "../middleware/auth.js";
+import { ownerEmails } from "../lib/plans.js";
 import { publicFormLimiter } from "../middleware/rate-limit.js";
 import { BOT_SIGNAL_ERROR, botSignal } from "../lib/bot-check.js";
-import { CAMPUS_APPLIED, createNotificationOnce } from "../services/notifications.js";
+import { CAMPUS_APPLIED, createNotification, createNotificationOnce } from "../services/notifications.js";
 import { sendTransactional } from "../lib/mail.js";
-import { campusApplicationMail, type CampusApplication } from "../lib/campus-application-mail.js";
+import { campusApplicationMail, campusApplicationNotice, type CampusApplication } from "../lib/campus-application-mail.js";
 import { FRONTEND_URL } from "../lib/sites.js";
 
 /**
@@ -18,6 +19,22 @@ import { FRONTEND_URL } from "../lib/sites.js";
  */
 
 const router = Router();
+
+/**
+ * A bell notice (and a push, lib/push.ts) on every account that may open the
+ * admin panel — ADMIN_EMAIL and the owners, the same list isAdminEmail reads.
+ * Never throws: the application is saved whatever happens here.
+ */
+async function notifyAdmins(app: CampusApplication, applicationId: string): Promise<void> {
+  try {
+    const emails = [...new Set([...adminEmails(), ...ownerEmails()])];
+    const admins = await prisma.user.findMany({ where: { email: { in: emails } }, select: { id: true } });
+    const notice = campusApplicationNotice(app, applicationId);
+    await Promise.all(admins.map((admin) => createNotification(admin.id, notice)));
+  } catch (err) {
+    console.error(`[campus] could not notify the admins of application ${applicationId}:`, (err as Error).message);
+  }
+}
 
 /** Trim, cap, and treat blank as absent — an empty string is not a value. */
 function text(raw: unknown, max: number): string | null {
@@ -134,6 +151,7 @@ router.post("/apply", publicFormLimiter, optionalAuth, async (req: any, res) => 
     void sendTransactional(campusApplicationMail(application, `${FRONTEND_URL}/admin?tab=ambassadors`)).then((sent) => {
       if (!sent) console.error(`[campus] the mail for application ${application.id} was not sent; it is in the admin panel`);
     });
+    void notifyAdmins(application, application.id);
 
     res.status(201).json({
       success: true,

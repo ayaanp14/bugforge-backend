@@ -1,5 +1,6 @@
 import { escapeHtml } from "./mail-design.js";
 import type { TransactionalEmail } from "./mail.js";
+import type { NotificationInput } from "../services/notifications.js";
 
 /**
  * The mail the team gets when someone applies to the ambassador programme
@@ -48,6 +49,24 @@ export function applicantLink(raw: string | null): string | null {
 
 /** One line, however the fields were typed: the form's values are not trusted to hold no newlines. */
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/**
+ * The bell notice each admin account gets for an application (2026-12-14,
+ * the owner's ask: the mail goes to the support inbox, which is not where
+ * they look). One per application — the id in the type makes it distinct —
+ * and `campus_application:` is a pushed type (lib/push.ts), so it reaches a
+ * phone or a closed browser too. The words are a stranger's, but the bell
+ * renders text, never HTML.
+ */
+export function campusApplicationNotice(app: Pick<CampusApplication, "name" | "college" | "city">, applicationId: string): NotificationInput {
+  const where = [oneLine(app.college), app.city ? oneLine(app.city) : null].filter(Boolean).join(", ");
+  return {
+    type: `campus_application:${applicationId}`,
+    title: `New ambassador application: ${oneLine(app.name).slice(0, 80)}`,
+    body: `${where.slice(0, 160)}. Open the admin panel to review it.`,
+    href: "/admin?tab=ambassadors",
+  };
+}
 
 export function campusApplicationMail(app: CampusApplication, adminUrl: string): TransactionalEmail {
   const rows: Array<[string, string | null, string | null]> = [

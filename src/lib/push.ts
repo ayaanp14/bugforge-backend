@@ -64,6 +64,8 @@ const PUSHED: RegExp[] = [
   /^(mention|comment_reply|post_comment|answer_accepted|new_follower)$/,
   // A friend joining from the member's invite, and their first solve paying it (services/referrals).
   /^referral_(joined|rewarded):/,
+  // A new campus-ambassador application, to the admin accounts (routes/campus.ts).
+  /^campus_application:/,
 ];
 
 export const isPushed = (type: string): boolean => PUSHED.some((re) => re.test(type));

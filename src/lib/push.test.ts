@@ -30,7 +30,7 @@ describe("push endpoints", () => {
 
 describe("pushed types", () => {
   it("pushes reminders and what other people did", () => {
-    for (const type of ["streak_at_risk_2026-10-06", "daily_kata_2026-10-06", "study_plan_due_2026-10-06", "battles_reminder:abc", "mention", "comment_reply", "post_comment", "answer_accepted", "new_follower", "referral_joined:u2", "referral_rewarded:u2"]) {
+    for (const type of ["streak_at_risk_2026-10-06", "daily_kata_2026-10-06", "study_plan_due_2026-10-06", "battles_reminder:abc", "mention", "comment_reply", "post_comment", "answer_accepted", "new_follower", "referral_joined:u2", "referral_rewarded:u2", "campus_application:a1"]) {
       assert.equal(isPushed(type), true, type);
     }
   });
