@@ -1,4 +1,5 @@
 import { cached } from "../lib/cache.js";
+import { mostAskedOf, type MostAsked } from "../lib/most-asked.js";
 import { topicHubByTag } from "../lib/problem-topics.js";
 import { acceptanceRates } from "./problem-acceptance.js";
 import { companyDirectory } from "./company-directory.js";
@@ -106,4 +107,15 @@ export function companyQuestionsExport(): Promise<CompanyQuestionsExport> {
     }
     return { generatedAt: new Date().toISOString(), site: SITE_ORIGIN, topics, companies };
   });
+}
+
+/**
+ * The most asked questions across every company's list
+ * (/companies/most-asked-coding-questions, lib/most-asked): the ranking is
+ * computed over the export above, so the page, its edge head and the GitHub
+ * repository's most-asked.md all count the same lists. Cached as long as
+ * the export it reads.
+ */
+export function mostAskedQuestions(): Promise<MostAsked> {
+  return cached("companies:most-asked:v1", TTL_MS, async () => mostAskedOf(await companyQuestionsExport()));
 }

@@ -69,6 +69,7 @@ import { companyKey } from "../lib/readiness.js";
 import { SIMULATIONS, simulationBySlug, simulationForCompany, type Simulation } from "../lib/simulations/index.js";
 import { simulationHub } from "./simulations.js";
 import { companyDirectory, type CompanyEntry } from "./company-directory.js";
+import { mostAskedQuestions } from "./company-questions.js";
 import { badgeById, badgeFeat, type BadgeTrack } from "../lib/badges.js";
 
 /**
@@ -334,6 +335,9 @@ export const titles = {
   // The company directory (/companies): "company wise coding questions", the
   // search, then what else each row carries.
   companies: (count: number) => branded(`Company-Wise Coding Questions & Placement Prep: ${count} Companies`),
+  // The most asked questions across every company's list
+  // (/companies/most-asked-coding-questions): the search, word for word.
+  mostAsked: (count: number) => branded(`Most Asked Coding Interview Questions Across ${count} Companies`),
   // A CS note and a notes subject: their authored search titles (lib/cs-notes).
   note: (searchTitle: string) => branded(searchTitle),
   noteSubject: (searchTitle: string) => branded(searchTitle),
@@ -735,6 +739,7 @@ async function pageHead(path: string): Promise<PageHead | PageRedirect | null> {
   if (path === "/interview-experiences") return experiencesIndex();
   if (path === "/simulations") return simulationsIndex();
   if (path === "/companies") return companiesIndex();
+  if (path === MOST_ASKED_PATH) return mostAskedHead();
   if ((m = /^\/simulations\/([a-z0-9-]+)$/.exec(path))) return simulationHead(m[1]);
   if (path === "/design-practice") return designPracticeIndex();
   if ((m = /^\/design-practice\/([a-z0-9-]+)$/.exec(path))) return designProblemHead(m[1]);
@@ -852,7 +857,7 @@ const SOLUTION_NAMES: Record<string, string> = {
   python: "Python", ruby: "Ruby", rust: "Rust", swift: "Swift", typescript: "TypeScript",
 };
 
-const problemHeadKey = (slug: string) => `seo:head:problem:v6:${slug}`;
+const problemHeadKey = (slug: string) => `seo:head:problem:v7:${slug}`;
 
 /**
  * A problem's lead sentence and meta description (lib/problem-intro): the
@@ -923,7 +928,7 @@ function problemHead(slug: string): Promise<PageHead | null> {
   return cached(problemHeadKey(slug), HEAD_TTL_MS, async () => {
     const p = await prisma.problem.findFirst({
       where: { slug, isPublished: true },
-      select: { title: true, difficulty: true, description: true, tags: true, editorial: true, solutions: true, hints: true, timeLimitMs: true, memoryLimitMb: true, starterCode: true, signature: true, numbering: { select: { number: true } } },
+      select: { title: true, difficulty: true, description: true, tags: true, editorial: true, solutions: true, hints: true, timeLimitMs: true, memoryLimitMb: true, starterCode: true, signature: true, createdAt: true, numbering: { select: { number: true } } },
     });
     if (!p) return null;
     const difficulty = titleCase(p.difficulty);
@@ -1002,7 +1007,9 @@ function problemHead(slug: string): Promise<PageHead | null> {
       path: `/problems/${slug}`,
       title: titles.problem(p.title, difficulty),
       description: seoText.description,
-      facts: { difficulty, keywords: topics, trail, ...(videos.length ? { videos } : {}) },
+      // `updated` is the sitemap's lastmod for this page (problemRevised), so
+      // the markup's dateModified and the sitemap never disagree.
+      facts: { difficulty, keywords: topics, trail, updated: problemRevised(p.createdAt).toISOString().slice(0, 10), ...(videos.length ? { videos } : {}) },
       content,
       crumb: p.title,
       view,
@@ -1157,11 +1164,12 @@ const neighboursOf = (id: string) =>
 
 function bugHuntHead(idOrSlug: string): Promise<PageHead | PageRedirect | null> {
   // v3 (2026-10-09): the incident brief, the failing checks and the playbook (Phase 6).
-  return cached(`seo:head:bug:v3:${idOrSlug}`, HEAD_TTL_MS, async () => {
+  // v4 (2026-12-14): facts.updated (bugHuntRevised), the page's dateModified.
+  return cached(`seo:head:bug:v4:${idOrSlug}`, HEAD_TTL_MS, async () => {
     const b = await prisma.bugChallenge.findFirst({
       where: { isPublished: true, OR: [{ slug: idOrSlug }, { id: idOrSlug }] },
       select: {
-        id: true, slug: true, title: true, language: true, bugReport: true, description: true, logs: true, difficulty: true, category: true, tags: true, origin: true, symptoms: true,
+        id: true, slug: true, title: true, createdAt: true, language: true, bugReport: true, description: true, logs: true, difficulty: true, category: true, tags: true, origin: true, symptoms: true,
         // In the stored order, as the page's payload lists them (routes/bug-challenges
         // loadBugDetail): the view's file tabs must match the editor's. The
         // article below sorts its own copy by path, as it always has.
@@ -1232,7 +1240,7 @@ function bugHuntHead(idOrSlug: string): Promise<PageHead | PageRedirect | null> 
       // header ("BUG-2107 · Priority: Critical · Reported by: …"), and cut
       // at 160 characters that header was the whole search snippet (2026-09-30).
       description: summarise(b.description || b.bugReport, `${b.title}: a debugging challenge on real ${language} code — read the bug report, find the bug, fix it and pass the hidden tests.`),
-      facts: { difficulty, language, keywords, trail, minutes: incident.targetMins },
+      facts: { difficulty, language, keywords, trail, minutes: incident.targetMins, updated: bugHuntRevised(b.createdAt).toISOString().slice(0, 10) },
       content,
       crumb: b.title,
       // The page's first screen for the Worker's static-first view (lib/seo-views/bug-hunt).
@@ -2429,6 +2437,78 @@ async function companiesIndex(): Promise<PageHead> {
   };
 }
 
+/** The most asked questions across every company's list (lib/most-asked). */
+export const MOST_ASKED_PATH = "/companies/most-asked-coding-questions";
+
+/**
+ * /companies/most-asked-coding-questions: the ranking, the topics companies
+ * ask most and the difficulty mix by company type, as tables (what a table
+ * snippet and an answer engine read), then how the list is made and the
+ * page's questions. Every sentence is lib/most-asked's, which the SPA prints
+ * too (pages/MostAskedPage).
+ */
+async function mostAskedHead(): Promise<PageHead> {
+  const m = await mostAskedQuestions();
+  const pct = (n: number) => `${n}%`;
+  const table = (head: string[], rows: string[][]) =>
+    `<table><thead><tr>${head.map((c) => `<th>${h(c)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  const topicCell = (t: { name: string; path: string | null }) => (t.path ? link(t.path, t.name) : h(t.name));
+  const ranking = table(
+    ["Rank", "Question", "Difficulty", "Companies", "Topics"],
+    m.top.map((q) => [
+      String(q.rank),
+      link(q.path, q.number ? `${q.number}. ${q.title}` : q.title),
+      h(q.difficulty),
+      `${q.companies.length} — ${q.companies.map((c) => link(c.path, c.name)).join(", ")}`,
+      q.topics.map(topicCell).join(", "),
+    ]),
+  );
+  const topics = table(
+    ["Topic", "Share of company–question pairs", "Companies asking it"],
+    m.topics.map((t) => [topicCell(t), pct(t.share), `${t.companies} of ${m.companies}`]),
+  );
+  const familyName = { service: "Service companies", product: "Product companies" } as const;
+  const families = m.families.length
+    ? table(
+        ["Company type", "Companies", "Easy", "Medium", "Hard", "Asked most"],
+        m.families.map((f) => [
+          `${familyName[f.family]} (${h(f.examples.join(", "))} …)`,
+          String(f.companies),
+          pct(f.easy),
+          pct(f.medium),
+          pct(f.hard),
+          f.top.map((t) => `${link(t.path, t.title)} (${t.companies})`).join(", "),
+        ]),
+      )
+    : "";
+  return {
+    path: MOST_ASKED_PATH,
+    title: titles.mostAsked(m.companies),
+    description: m.description,
+    facts: {
+      count: m.top.length,
+      items: m.top.slice(0, 20).map((q) => ({ name: q.title, path: q.path })),
+      faq: m.faq,
+      trail: [HOME, SECTION.companies, { name: "Most asked questions", path: MOST_ASKED_PATH }],
+    },
+    content:
+      `<p class="lead">${h(m.answer)}</p>` +
+      factList([
+        ["Companies", String(m.companies)],
+        ["Questions", m.questions.toLocaleString("en-US")],
+        ["Company–question pairs", m.pairs.toLocaleString("en-US")],
+        ["Asked at five companies or more", String(m.widelyAsked)],
+        ["Data as of", m.asOf],
+      ]) +
+      section(`The ${m.top.length} most asked coding questions`, ranking, "ranking") +
+      section("Topics companies ask most", topics, "topics") +
+      section("Service and product companies", families, "company-types") +
+      section("How this list is made", `<p>${h(m.method)}</p><p>Every company's own list: ${link("/companies", "the company directory")}.</p>`, "method") +
+      section("Common questions", m.faq.map((f) => `<h3>${h(f.q)}</h3><p>${h(f.a)}</p>`).join(""), "questions"),
+    crumb: "Most asked questions",
+  };
+}
+
 /* ── CS notes ───────────────────────────────────────────────────────── */
 
 /** The notes index's child list: each subject and its notes in reading order. */
@@ -2658,6 +2738,32 @@ function escapeXml(s: string): string {
 const PROBLEM_PAGES_REVISED = new Date("2026-11-14T00:00:00Z");
 
 /**
+ * When one problem page last changed in substance: the catalogue-wide
+ * revision, or the problem's own creation if it came later. The sitemap's
+ * lastmod and the page's dateModified (problemHead facts.updated) both read
+ * it — one date, never two that could disagree.
+ */
+export function problemRevised(createdAt: Date): Date {
+  return createdAt > PROBLEM_PAGES_REVISED ? createdAt : PROBLEM_PAGES_REVISED;
+}
+
+/**
+ * When every bug-hunt page last changed in substance: 2026-10-09, the
+ * incident brief, the failing checks and the playbook (Phase 6, the head's
+ * v3). The 2026-11-03 title trim (`fitted`) shortened only the long titles,
+ * which is not a revision of the page. Same rule as PROBLEM_PAGES_REVISED:
+ * bump it only when every hunt's page changes, never for a seed — the hunts
+ * are re-seeded in bulk, which is why their sitemap had no lastmod until
+ * this floor (updatedAt would move for every row with each seed).
+ */
+const BUG_HUNT_PAGES_REVISED = new Date("2026-10-09T00:00:00Z");
+
+/** One hunt page's revision: the floor, or the hunt's creation if later. The sitemap's lastmod and the page's dateModified both read it. */
+export function bugHuntRevised(createdAt: Date): Date {
+  return createdAt > BUG_HUNT_PAGES_REVISED ? createdAt : BUG_HUNT_PAGES_REVISED;
+}
+
+/**
  * When every aptitude question page last changed in substance: 2026-11-17,
  * the search-led titles and descriptions (lib/aptitude-seo). The aptitude
  * sitemap's lastmod, for the same reason as PROBLEM_PAGES_REVISED — and it
@@ -2706,12 +2812,12 @@ export function sitemapXml(name: string): Promise<string | null> {
         return urlset(
           rows
             .filter((r) => !(r.slug in PROBLEM_CANONICAL))
-            .map((r) => ({ path: `/problems/${r.slug}`, lastmod: r.createdAt > PROBLEM_PAGES_REVISED ? r.createdAt : PROBLEM_PAGES_REVISED })),
+            .map((r) => ({ path: `/problems/${r.slug}`, lastmod: problemRevised(r.createdAt) })),
         );
       }
       case "bug-hunts": {
-        const rows = await prisma.bugChallenge.findMany({ where: { isPublished: true }, select: { id: true, slug: true }, orderBy: { createdAt: "asc" } });
-        return urlset(rows.map((r) => ({ path: bugPath(r) })));
+        const rows = await prisma.bugChallenge.findMany({ where: { isPublished: true }, select: { id: true, slug: true, createdAt: true }, orderBy: { createdAt: "asc" } });
+        return urlset(rows.map((r) => ({ path: bugPath(r), lastmod: bugHuntRevised(r.createdAt) })));
       }
       case "study-plans": {
         const tracks = await trackList();
@@ -2778,6 +2884,7 @@ export function sitemapXml(name: string): Promise<string | null> {
         const [hubs, bugs, counts] = await Promise.all([hubIndex(), bugHubIndex(), aptitudeCounts()]);
         const entries: Array<{ path: string }> = [
           { path: "/companies" },
+          { path: MOST_ASKED_PATH },
           ...hubs.topics.map((t) => ({ path: hubPath(t) })),
           ...hubs.companies.filter((c) => c.indexed).map((c) => ({ path: hubPath(c) })),
           ...[...bugs.languages, ...bugs.categories].filter((b) => b.count > 0).map((b) => ({ path: `/bug-hunts/${b.id}` })),

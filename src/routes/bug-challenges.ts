@@ -22,6 +22,7 @@ import {
   getNeighbours,
 } from "../services/bug-hunts.js";
 import { incidentOf, symptomsOf } from "../lib/bug-incident.js";
+import { bugHuntRevised } from "../services/seo.js";
 import {
   CoachError,
   bugAnalysisFor,
@@ -271,6 +272,7 @@ async function loadBugDetail(challengeId: string) {
         logs: true,
         symptoms: true,
         isPublished: true,
+        createdAt: true,
         files: { select: { id: true, filePath: true, content: true, isEditable: true, language: true } },
         tests: { where: { isHidden: false }, select: { id: true, name: true } },
       },
@@ -297,6 +299,9 @@ async function loadBugDetail(challengeId: string) {
     // did on the visible tests — null until services/bug-coach has run it once.
     incident: incidentOf(challenge),
     symptoms: symptomsOf(challenge.symptoms),
+    // The page's revision date (services/seo bugHuntRevised), its dateModified —
+    // the same date the edge head and the bug-hunts sitemap give.
+    revised: bugHuntRevised(challenge.createdAt).toISOString().slice(0, 10),
     files: challenge.files,
     visibleTests: challenge.tests,
     hiddenTestCount,

@@ -18,7 +18,7 @@ import { isJudgeLanguage } from "../lib/judge0.js";
 import { HUB_PAGE_SIZE, hubIndex, hubPage, hubProblems, hubProgress, hubsForTags, relatedProblems, upNextFor } from "../services/problem-hubs.js";
 import { lessonsForTopics } from "../services/roadmap-lessons.js";
 import { problemTutorial } from "../lib/problem-intro.js";
-import { forgetProblemSeo, problemSeoText } from "../services/seo.js";
+import { forgetProblemSeo, problemRevised, problemSeoText } from "../services/seo.js";
 import { forgetJudgeSuite } from "../lib/test-suite-cache.js";
 import { isDuplicateKey } from "../lib/seat-claim.js";
 import { filterCatalogue, seededShuffle, sortCatalogue, type CatalogueFilter } from "../lib/catalogue-filter.js";
@@ -36,7 +36,8 @@ const router = Router();
 // v3: the payload carries the problem's `number` (2026-10-03).
 // v6: `related` is ranked by meaning (services/problem-hubs relatedProblems, 2026-12-03).
 // v7: `tutorial`, the animation the visitor's line under the lead links to (2026-12-08).
-export const PROBLEM_KEY_PREFIX = "problem:v7:";
+// v8: `revised`, the page's dateModified (2026-12-14).
+export const PROBLEM_KEY_PREFIX = "problem:v8:";
 const problemKey = (slug: string) => `${PROBLEM_KEY_PREFIX}${slug}`;
 
 /**
@@ -565,6 +566,9 @@ router.get("/:slug", optionalAuth, browserCache(SEEDED_CONTENT_MAX_AGE, { shared
         // The address the page's canonical names: its own, or the first copy
         // of a problem the catalogue carries twice (lib/problem-canonical).
         canonicalSlug: problemCanonicalSlug(problem.slug),
+        // When the page last changed in substance, YYYY-MM-DD: its structured
+        // data's dateModified, the same date the edge head and the sitemap name.
+        revised: problemRevised(problem.createdAt).toISOString().slice(0, 10),
       };
     });
 
