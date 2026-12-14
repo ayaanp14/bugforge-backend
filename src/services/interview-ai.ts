@@ -726,7 +726,7 @@ class MalformedReplyError extends Error {
 }
 
 /** Strips ```json fences a chatty model wraps its JSON in. */
-function unfence(text: string) {
+export function unfence(text: string) {
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const body = (fenced ? fenced[1] : text).trim();
   // Some models prepend a sentence; fall back to the outermost JSON object.

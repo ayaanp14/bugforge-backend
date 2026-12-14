@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { completeJson, providerInfo } from "../services/interview-ai.js";
+import { ai } from "./ai/provider.js";
 import { ResumeContentSchema, bulletsOf, contentToText, emptyContent, normalizeContent, readPath, type ResumeContent } from "./resume-parse.js";
 import type { JobRequirements } from "./resume-requirements.js";
 import type { AiJudgement, AnalysisResult, BulletSuggestion, Recommendation } from "./resume-scoring.js";
@@ -9,9 +9,10 @@ import { skillsIn } from "./resume-taxonomy.js";
  * The model's part of the resume feature: structuring a resume's text,
  * judging it against a job, rewriting a bullet, proposing an optimisation.
  *
- * Same provider as the interviews (NVIDIA Nemotron over `completeJson` in
- * services/interview-ai.ts — retry, Zod enforcement and the model choice
- * live there). What this module adds is the discipline the feature needs:
+ * Through the site's one AI door (lib/ai/provider.ts — Claude when
+ * ANTHROPIC_API_KEY is set, Nemotron otherwise; retry, Zod enforcement and
+ * the model choice live there, as the "resume" task). What this module adds
+ * is the discipline the feature needs:
  *
  * - The resume and the job description are documents someone uploaded.
  *   They are handed to the model as fenced data with an explicit rule that
@@ -33,8 +34,6 @@ import { skillsIn } from "./resume-taxonomy.js";
 
 /* ── configuration ─────────────────────────────────────────────────────── */
 
-/** Unset falls back to the interview model; a cheaper model can take this job. */
-const RESUME_MODEL = process.env["RESUME_MODEL"] || providerInfo().model;
 const STRUCTURE_MAX_TOKENS = Number(process.env["RESUME_STRUCTURE_MAX_TOKENS"] ?? 7000);
 const JUDGE_MAX_TOKENS = Number(process.env["RESUME_JUDGE_MAX_TOKENS"] ?? 3500);
 const BULLET_MAX_TOKENS = 500;
@@ -44,11 +43,12 @@ const MAX_RESUME_CHARS = 14_000;
 const MAX_JD_CHARS_FOR_MODEL = 8_000;
 
 export function aiAvailable(): boolean {
-  return Boolean(process.env["NVIDIA_API_KEY"]);
+  return ai.available();
 }
 
+/** The model the "resume" task runs on: CLAUDE_RESUME_MODEL on Claude, RESUME_MODEL on Nemotron. */
 export function resumeModel(): string {
-  return RESUME_MODEL;
+  return ai.model("resume");
 }
 
 /* ── untrusted documents ───────────────────────────────────────────────── */
@@ -261,14 +261,14 @@ export async function structureResume(rawText: string): Promise<{ content: Resum
   if (!aiAvailable()) return null;
   const text = rawText.slice(0, MAX_RESUME_CHARS);
   try {
-    const { parsed, usage } = await completeJson(
+    const { parsed, usage } = await ai.json(
       [
         { role: "system", content: STRUCTURE_RULES },
         { role: "user", content: fence("RESUME", text) },
       ],
       Structured,
       "resume_structure",
-      { maxTokens: STRUCTURE_MAX_TOKENS, model: RESUME_MODEL, hedge: false, structured: false, coerce: (raw) => coerceToShape(raw, STRUCTURED_SHAPE), temperature: 0 },
+      { maxTokens: STRUCTURE_MAX_TOKENS, task: "resume", coerce: (raw) => coerceToShape(raw, STRUCTURED_SHAPE), temperature: 0 },
     );
     const withIds = <T extends object>(rows: T[]) => rows.map((r) => ({ id: "", ...r }));
     const candidate = {
@@ -485,7 +485,7 @@ export interface JudgeInput {
  * unavailable or failed; the caller then ships the deterministic report.
  */
 export async function judgeResume(input: JudgeInput): Promise<{ judgement: AiJudgement; usageTokens: number } | { judgement: null; error: string }> {
-  if (!aiAvailable()) return { judgement: null, error: "NVIDIA_API_KEY is not set; the model review is skipped." };
+  if (!aiAvailable()) return { judgement: null, error: "No AI provider is configured on this deployment; the model review is skipped." };
   const { content, requirements, deterministic } = input;
   const resumeText = contentToText(content);
   const bullets = new Map(bulletsOf(content).map((b) => [b.path, b]));
@@ -497,14 +497,14 @@ export async function judgeResume(input: JudgeInput): Promise<{ judgement: AiJud
     fence("RESUME", renderForModel(content).slice(0, MAX_RESUME_CHARS)),
   ].join("\n\n");
   try {
-    const { parsed, usage } = await completeJson(
+    const { parsed, usage } = await ai.json(
       [
         { role: "system", content: JUDGE_RULES },
         { role: "user", content: user },
       ],
       Judgement,
       "resume_review",
-      { maxTokens: JUDGE_MAX_TOKENS, model: RESUME_MODEL, hedge: false, structured: false, coerce: coerceJudgement, temperature: 0.2 },
+      { maxTokens: JUDGE_MAX_TOKENS, task: "resume", coerce: coerceJudgement, temperature: 0.2 },
     );
     const suggestions: BulletSuggestion[] = [];
     const debug = process.env["RESUME_AI_DEBUG"] === "1";
@@ -607,13 +607,13 @@ export class ResumeAiError extends Error {
 }
 
 export async function improveBullet(input: ImproveInput): Promise<ImproveOutput> {
-  if (!aiAvailable()) throw new ResumeAiError(503, "AI rewriting is not configured on this deployment (NVIDIA_API_KEY is unset).");
+  if (!aiAvailable()) throw new ResumeAiError(503, "AI rewriting is not configured on this deployment.");
   const resumeText = contentToText(input.content);
   const target = input.requirements
     ? `TARGET JOB\n${requirementsForModel(input.requirements)}`
     : "TARGET JOB: none set.";
   const run = async (extra: string) => {
-    const { parsed } = await completeJson(
+    const { parsed } = await ai.json(
       [
         { role: "system", content: IMPROVE_RULES },
         {
@@ -629,7 +629,7 @@ export async function improveBullet(input: ImproveInput): Promise<ImproveOutput>
       ],
       Improvement,
       "resume_bullet",
-      { maxTokens: BULLET_MAX_TOKENS, model: RESUME_MODEL, structured: false, coerce: (raw) => coerceToShape(raw, { suggested: "", rationale: "", changes: [""] }), temperature: 0.4 },
+      { maxTokens: BULLET_MAX_TOKENS, task: "resume", coerce: (raw) => coerceToShape(raw, { suggested: "", rationale: "", changes: [""] }), temperature: 0.4 },
     );
     return parsed;
   };
@@ -703,13 +703,13 @@ function focusRules(focus: OptimizeFocus): string {
 }
 
 export async function optimizeResume(content: ResumeContent, requirements: JobRequirements, jobDescription: string | null, focus?: OptimizeFocus): Promise<OptimizeProposal[]> {
-  if (!aiAvailable()) throw new ResumeAiError(503, "AI optimisation is not configured on this deployment (NVIDIA_API_KEY is unset).");
+  if (!aiAvailable()) throw new ResumeAiError(503, "AI optimisation is not configured on this deployment.");
   const resumeText = contentToText(content);
   const bullets = new Map(bulletsOf(content).map((b) => [b.path, b]));
   const jd = (jobDescription ?? "").trim().slice(0, MAX_JD_CHARS_FOR_MODEL);
   const inScope = (path: string) => inOptimizeScope(path, focus);
   try {
-    const { parsed } = await completeJson(
+    const { parsed } = await ai.json(
       [
         { role: "system", content: focus ? `${OPTIMIZE_RULES}\n\n${focusRules(focus)}` : OPTIMIZE_RULES },
         {
@@ -724,7 +724,7 @@ export async function optimizeResume(content: ResumeContent, requirements: JobRe
       ],
       Optimisation,
       "resume_optimize",
-      { maxTokens: OPTIMIZE_MAX_TOKENS, model: RESUME_MODEL, hedge: false, structured: false, coerce: (raw) => coerceToShape(raw, { summary: { suggested: "", rationale: "" }, bullets: [{ path: "", suggested: "", rationale: "" }] }), temperature: 0.3 },
+      { maxTokens: OPTIMIZE_MAX_TOKENS, task: "resume", coerce: (raw) => coerceToShape(raw, { summary: { suggested: "", rationale: "" }, bullets: [{ path: "", suggested: "", rationale: "" }] }), temperature: 0.3 },
     );
     const out: OptimizeProposal[] = [];
     const debug = process.env["RESUME_AI_DEBUG"] === "1";
@@ -736,7 +736,7 @@ export async function optimizeResume(content: ResumeContent, requirements: JobRe
       // The summary is the rewrite worth a second try: asked again without
       // the terms it borrowed from the job, it usually lands.
       if (debug) console.log(`[resume-ai] optimize summary retry: introduces ${summary.introduces.join(", ")}`);
-      const again = await completeJson(
+      const again = await ai.json(
         [
           { role: "system", content: `You rewrite one professional summary. ${HONESTY_RULE}\n\n${DATA_RULE}` },
           {
@@ -750,7 +750,7 @@ export async function optimizeResume(content: ResumeContent, requirements: JobRe
         ],
         z.object({ suggested: z.string(), rationale: z.string() }),
         "resume_summary_retry",
-        { maxTokens: 500, model: RESUME_MODEL, structured: false, coerce: (raw) => coerceToShape(raw, { suggested: "", rationale: "" }), temperature: 0.2 },
+        { maxTokens: 500, task: "resume", coerce: (raw) => coerceToShape(raw, { suggested: "", rationale: "" }), temperature: 0.2 },
       ).catch(() => null);
       if (again) {
         summaryText = again.parsed.suggested;

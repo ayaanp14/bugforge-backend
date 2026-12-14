@@ -577,7 +577,7 @@ export async function bugTutorReply(
   };
   let model: string;
   try {
-    ({ model } = await ai.stream(messages, { maxTokens: TUTOR_TOKENS, temperature: 0.3, model: process.env["TUTOR_MODEL"] || undefined }, (t) => emit(gate.push(t))));
+    ({ model } = await ai.stream(messages, { maxTokens: TUTOR_TOKENS, temperature: 0.3, task: "tutor" }, (t) => emit(gate.push(t))));
     emit(gate.end());
   } catch (err) {
     if (step.climbed && shown.trim()) await recordClimb(userId, hunt.id, step.rung, new Date()).catch(() => {});

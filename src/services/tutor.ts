@@ -306,7 +306,7 @@ export async function tutorReply(
   };
   let model: string;
   try {
-    ({ model } = await ai.stream(messages, { maxTokens: OUTPUT_TOKENS, temperature: TEMPERATURE, model: process.env["TUTOR_MODEL"] || undefined }, (t) => emit(gate.push(t))));
+    ({ model } = await ai.stream(messages, { maxTokens: OUTPUT_TOKENS, temperature: TEMPERATURE, task: "tutor" }, (t) => emit(gate.push(t))));
     emit(gate.end());
   } catch (err) {
     if (step.climbed && shown.trim()) await recordClimb(userId, problem.id, step.rung, new Date()).catch(() => {});

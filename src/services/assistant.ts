@@ -4,7 +4,7 @@ import { cached } from "../lib/cache.js";
 import { ACTION_LABELS, CREDIT_COSTS, CREDIT_PACKS, METERED_ACTIONS, PLANS, PLAN_OFFERS, allowanceLabel, freeForAll, type Plan } from "../lib/plans.js";
 import { getDashboard } from "./dashboard.js";
 import { entitlementFor } from "./entitlements.js";
-import { providerConfig } from "./interview-ai.js";
+import { ai, AIStreamError, type AIMessage } from "../lib/ai/provider.js";
 import { roadDefinition, roadmapFor, type RoadDefinition } from "./roadmap.js";
 import { lessonsForStage } from "../lib/roadmap-lessons.js";
 import { buildIndex, chunkBriefing, isFollowUp, pickChunks, renderChunks, type BriefingIndex } from "../lib/assistant-index.js";
@@ -36,13 +36,13 @@ import { ONBOARDING_SELECT, onboardingStateOf, type DashboardPlan, type Goal, ty
  * so the answer is a sentence or two from our own page and a link to it.
  * Still no code and no walkthroughs: the page is where the explaining is.
  *
- * The model is the interviews' — NVIDIA's hosted Nemotron on the free tier
- * — over plain fetch, streamed. The core is the first message and
- * byte-identical between requests, so the provider's prefix cache still
- * absorbs it; the picked briefing, the account block and the conversation
- * follow it. There is no
- * hedging here: a stream cannot be raced, so a request that fails before
- * its first token is retried and one that fails mid-stream is reported.
+ * The model is the site's AI door (lib/ai/provider.ts, the "assistant"
+ * task): Claude when ANTHROPIC_API_KEY is set, Nemotron otherwise, streamed.
+ * The core is the first message and byte-identical between requests, so the
+ * provider's prefix cache still absorbs it; the picked briefing, the account
+ * block and the conversation follow it. There is no hedging here: a stream
+ * cannot be raced, so a request that fails before its first token is
+ * retried (inside the provider) and one that fails mid-stream is reported.
  */
 
 const MAX_OUTPUT_TOKENS = Number(process.env.ASSISTANT_MAX_OUTPUT_TOKENS ?? 700);
@@ -333,7 +333,6 @@ export class AssistantError extends Error {
   }
 }
 
-const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 
 /**
  * Sits right before the question. The scope rule is at the top of a long
@@ -377,76 +376,6 @@ async function pagesBlock(question: string, previous: string | null): Promise<st
   return renderPages(await learningMatches(text).catch(() => null));
 }
 
-/** One request's outcome: the streamed text, or the provider's in-band failure. */
-interface Attempt {
-  answer: string;
-  /** The provider sent `{"error": …}` inside the stream; a 503 arrives this way, not as a 503. */
-  inBandError: string | null;
-  seen: string;
-}
-
-async function attemptStream(body: Record<string, unknown>, signal: AbortSignal, onToken: (text: string) => void): Promise<Attempt> {
-  const { baseUrl, key } = providerConfig();
-  let response: Response;
-  try {
-    response = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify(body),
-      signal,
-    });
-  } catch (err) {
-    if ((err as Error).name === "AbortError") throw new AssistantError("The assistant took too long to answer.", 504);
-    throw new AssistantError(`The assistant is unreachable: ${(err as Error).message}`, 503);
-  }
-  if (!response.ok || !response.body) {
-    const detail = await response.text().catch(() => "");
-    throw new AssistantError(`The assistant's model answered ${response.status}: ${detail.slice(0, 160) || response.statusText}`, response.status);
-  }
-
-  // OpenAI-style SSE: `data: {json}` lines, `data: [DONE]` at the end. A
-  // chunk can split a line, so the tail is carried between reads. The last
-  // of the raw stream is kept for the log when nothing usable came out of
-  // it — the shape of what did arrive is the diagnosis.
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let carry = "";
-  let seen = "";
-  let answer = "";
-  let inBandError: string | null = null;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    const chunk = decoder.decode(value, { stream: true });
-    carry += chunk;
-    seen = (seen + chunk).slice(-800);
-    const lines = carry.split("\n");
-    carry = lines.pop() ?? "";
-    for (const raw of lines) {
-      const line = raw.trim();
-      if (!line.startsWith("data:")) continue;
-      const data = line.slice(5).trim();
-      if (data === "[DONE]") continue;
-      let json: { choices?: Array<{ delta?: { content?: string | null } }>; error?: { message?: string; code?: number | string } };
-      try {
-        json = JSON.parse(data);
-      } catch {
-        continue;
-      }
-      if (json.error) {
-        inBandError = `${json.error.message ?? "provider error"} (${json.error.code ?? "?"})`;
-        continue;
-      }
-      const delta = json.choices?.[0]?.delta?.content;
-      if (delta) {
-        answer += delta;
-        onToken(delta);
-      }
-    }
-  }
-  return { answer, inBandError, seen };
-}
-
 /**
  * One turn: streams the answer through `onToken`, then persists the question
  * and the answer together. Nothing is written until an answer exists, so a
@@ -454,9 +383,9 @@ async function attemptStream(body: Record<string, unknown>, signal: AbortSignal,
  * no allowance to check: the assistant is unlimited on every plan, and the
  * route's burst guard is the only brake.
  *
- * Retries: an HTTP refusal, or the provider's overload notice arriving inside
- * a 200 stream, is tried again as long as no token has reached the client
- * yet — once one has, the answer is what it is, and a failure is reported.
+ * Retries live in the provider: a refusal or an overload is tried again as
+ * long as no token has reached the client yet — once one has, the answer is
+ * what it is, and a failure is reported.
  */
 export async function reply(
   userId: string | null,
@@ -486,61 +415,28 @@ export async function reply(
   const previousQuestion = [...past].reverse().find((t) => t.role === "user")?.content ?? null;
   const picked = pickBriefing(brief.index, text, previousQuestion);
   const pages = await pagesBlock(text, previousQuestion);
-  const { model } = providerConfig();
-  const body = {
-    // The interviews' model unless a deployment points the assistant elsewhere.
-    model: process.env.ASSISTANT_MODEL || model,
-    messages: [
-      { role: "system", content: brief.core },
-      { role: "system", content: picked },
-      // Only when the site has a page close to the question; after the core, so the prefix cache still holds.
-      ...(pages ? [{ role: "system", content: pages }] : []),
-      { role: "system", content: account },
-      ...past.map((t) => ({
-        role: t.role,
-        content: t.role === "assistant" && t.content.length > HISTORY_ANSWER_CHARS ? `${t.content.slice(0, HISTORY_ANSWER_CHARS)} …` : t.content,
-      })),
-      { role: "system", content: SCOPE_REMINDER },
-      { role: "user", content: text },
-    ],
-    stream: true,
-    max_tokens: MAX_OUTPUT_TOKENS,
-    temperature: 0.3,
-    // The reasoning pass is what makes the interview model slow to first
-    // token; a help answer does not need it.
-    reasoning_effort: "none",
-  };
+  const messages: AIMessage[] = [
+    { role: "system", content: brief.core },
+    { role: "system", content: picked },
+    // Only when the site has a page close to the question; after the core, so the prefix cache still holds.
+    ...(pages ? [{ role: "system" as const, content: pages }] : []),
+    { role: "system", content: account },
+    ...past.map((t) => ({
+      role: t.role,
+      content: t.role === "assistant" && t.content.length > HISTORY_ANSWER_CHARS ? `${t.content.slice(0, HISTORY_ANSWER_CHARS)} …` : t.content,
+    })),
+    // Read last: Claude gets it right after the question (lib/ai/claude-request.ts).
+    { role: "system", content: SCOPE_REMINDER },
+    { role: "user", content: text },
+  ];
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   let answer = "";
   try {
-    let last: AssistantError | null = null;
-    // Five tries, ~4 s of backoff in all: the free tier's overloads come in
-    // runs of a few seconds, and the interviews' retry schedule is the same shape.
-    for (let attempt = 0; attempt < 5 && !answer; attempt++) {
-      if (attempt > 0) await new Promise((r) => setTimeout(r, 400 * attempt));
-      let outcome: Attempt;
-      try {
-        outcome = await attemptStream(body, controller.signal, (t) => {
-          answer += t;
-          onToken(t);
-        });
-      } catch (err) {
-        if (!(err instanceof AssistantError) || !RETRY_STATUS.has(err.status)) throw err;
-        last = err;
-        continue;
-      }
-      if (outcome.answer.trim()) break;
-      last = new AssistantError(
-        outcome.inBandError ? `The assistant's model is busy: ${outcome.inBandError}` : "The assistant returned an empty answer — try again.",
-        503,
-      );
-      console.error(`[assistant] no answer for ${userId ?? "visitor"} (attempt ${attempt + 1}): ${outcome.seen.replace(/\s+/g, " ").slice(-300)}`);
-    }
-    if (!answer.trim()) throw last ?? new AssistantError("The assistant is unavailable.", 503);
-  } finally {
-    clearTimeout(timer);
+    ({ text: answer } = await ai.stream(messages, { task: "assistant", maxTokens: MAX_OUTPUT_TOKENS, temperature: 0.3, timeoutMs: REQUEST_TIMEOUT_MS }, onToken));
+  } catch (err) {
+    if (!(err instanceof AIStreamError)) throw err;
+    console.error(`[assistant] no answer for ${userId ?? "visitor"}: ${err.message}`);
+    throw new AssistantError(err.status === 504 ? "The assistant took too long to answer." : "The assistant could not answer just now — try again.", err.status >= 500 ? 503 : err.status);
   }
 
   const trimmed = answer.trim();

@@ -82,7 +82,8 @@ case "${jwt_answer:-n}" in
 esac
 
 # ── rotated third-party keys ────────────────────────────────────────────
-ask NVIDIA_API_KEY        "written interviews + the site assistant (billable)"
+ask ANTHROPIC_API_KEY     "Claude: assistant, tutors, reviews, resume analyzer (billable)"
+ask NVIDIA_API_KEY        "written interviews (billable)"
 ask GEMINI_API_KEY        "voice interview tokens (billable)"
 ask CAMPAIGN_PASSWORD     "daily videos: the campaign page's password, same as its Worker's"
 ask VIDEO_RUNNER_SECRET   "daily videos: shared with the GitHub workflow; encrypts the YouTube token"

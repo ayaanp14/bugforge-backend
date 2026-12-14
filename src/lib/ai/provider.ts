@@ -1,59 +1,34 @@
-import type { z } from "zod";
-import { completeJson, providerConfig, providerInfo, type Usage } from "../../services/interview-ai.js";
+import { completeJson, providerConfig, providerInfo } from "../../services/interview-ai.js";
+import { claude } from "./claude.js";
+import { AIStreamError, type AIMessage, type AIProvider, type AIStreamOptions, type AITask } from "./types.js";
+
+export { AIStreamError } from "./types.js";
+export type { AIJsonOptions, AIMessage, AIProvider, AIStreamOptions, AITask } from "./types.js";
 
 /**
- * The one door new AI features go through. Today it opens onto NVIDIA's
- * hosted Nemotron via the interview module's `completeJson` (plain fetch, the
- * retry/backoff, the Zod validation and the token accounting all live there);
- * a second provider is a second implementation of `AIProvider`, chosen here,
- * with no caller changing. No OpenAI-style SDK — see CLAUDE.md.
+ * The one door the site's AI features go through — the assistant, both
+ * tutors, every review (failed submissions, hunts, postmortems, design
+ * practice) and the resume analyzer. Callers name their task and get back
+ * the parsed object or the streamed text; the provider behind the door is
+ * chosen here, at call time:
  *
- * Callers ask for a task's structured answer and get back the parsed object,
- * the usage and the model that produced it, so a stored answer can say what
- * made it.
+ * - **Claude** (lib/ai/claude.ts) whenever ANTHROPIC_API_KEY is set — the
+ *   owner's call, 2026-12-15: Claude for all of it.
+ * - **NVIDIA's hosted Nemotron** otherwise, through the interview module's
+ *   `completeJson` and the stream below — what ran before, and what a
+ *   deployment without the key still runs. `AI_PROVIDER=nvidia` forces it
+ *   back with the key set, a switch for an incident, not a mode.
+ *
+ * The mock interviews are not behind this door: the written round calls
+ * services/interview-ai.ts itself and stays on Nemotron, the voice round on
+ * Gemini Live. No OpenAI-style SDK — see CLAUDE.md; Anthropic's own SDK is
+ * the provider's official client, not a compatibility layer.
  */
 
-export interface AIMessage {
-  role: "system" | "user" | "assistant";
-  content: string;
-}
-
-export interface AIJsonOptions {
-  maxTokens?: number;
-  temperature?: number;
-  /** Repair a reply into the schema's shape before it is validated. */
-  coerce?: (raw: unknown) => unknown;
-}
-
-export interface AIStreamOptions {
-  maxTokens?: number;
-  temperature?: number;
-  /** A deployment's own model for the task (e.g. TUTOR_MODEL); the provider's default otherwise. */
-  model?: string;
-  /** The whole answer's budget, retries included. */
-  timeoutMs?: number;
-}
-
-/** A streamed answer that could not be had; `status` is what the route answers with. */
-export class AIStreamError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-    this.name = "AIStreamError";
-  }
-}
-
-export interface AIProvider {
-  readonly name: string;
-  /** Configured on this deployment (a key is set). */
-  available(): boolean;
-  /** The model a task will run on — recorded beside its answer. */
-  model(): string;
-  json<S extends z.ZodType>(messages: AIMessage[], schema: S, name: string, options?: AIJsonOptions): Promise<{ parsed: z.infer<S>; usage: Usage }>;
-  /** Free text, token by token through `onToken`; resolves with the whole answer and the model that wrote it. */
-  stream(messages: AIMessage[], options: AIStreamOptions, onToken: (text: string) => void): Promise<{ text: string; model: string }>;
+/** Nemotron's per-task overrides, unchanged: unset means the interviews' model. */
+function nvidiaModelFor(task: AITask = "review"): string {
+  const own = { assistant: process.env["ASSISTANT_MODEL"], tutor: process.env["TUTOR_MODEL"], resume: process.env["RESUME_MODEL"], review: undefined }[task];
+  return own || providerInfo().model;
 }
 
 const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504]);
@@ -64,10 +39,6 @@ const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504]);
  * reads. The provider's overload notice arrives *inside* a 200 stream as
  * `{"error": …}`, so it is returned rather than thrown, for the caller to
  * retry while nothing has been shown.
- *
- * The same loop as services/assistant.ts `attemptStream`, which keeps its
- * own copy until it is next changed (lib/ai/prompts.ts says the same of the
- * older prompts).
  */
 async function attemptStream(body: Record<string, unknown>, signal: AbortSignal, onToken: (text: string) => void): Promise<{ text: string; inBandError: string | null }> {
   const { baseUrl, key } = providerConfig();
@@ -125,12 +96,12 @@ async function attemptStream(body: Record<string, unknown>, signal: AbortSignal,
 
 /**
  * Retried while no token has reached the caller — an HTTP refusal or the
- * in-band overload notice — five times over ~4 s, the assistant's schedule;
- * once a token is out the answer is what it is. Reasoning off: a teaching
- * turn that takes ten seconds to say its first word reads as broken.
+ * in-band overload notice — five times over ~4 s; once a token is out the
+ * answer is what it is. Reasoning off: a teaching turn that takes ten
+ * seconds to say its first word reads as broken.
  */
 async function streamNvidia(messages: AIMessage[], options: AIStreamOptions, onToken: (text: string) => void): Promise<{ text: string; model: string }> {
-  const model = options.model || providerConfig().model;
+  const model = nvidiaModelFor(options.task ?? "tutor");
   const body = {
     model,
     messages,
@@ -170,14 +141,35 @@ async function streamNvidia(messages: AIMessage[], options: AIStreamOptions, onT
 const nvidia: AIProvider = {
   name: "nvidia",
   available: () => Boolean(process.env["NVIDIA_API_KEY"]),
-  model: () => providerInfo().model,
+  model: nvidiaModelFor,
   json: (messages, schema, name, options = {}) =>
     // Not `structured`: strict json_schema decoding on nested schemas ran to
     // the token ceiling emitting whitespace (lib/resume-ai.ts measured it);
     // the prompt asks for the shape and `coerce` + Zod hold it to it.
     // Not hedged: one call, not two racing, for a job nobody is waiting on.
-    completeJson(messages, schema, name, { structured: false, hedge: false, maxTokens: options.maxTokens, temperature: options.temperature, coerce: options.coerce }),
+    completeJson(messages, schema, name, {
+      structured: false,
+      hedge: false,
+      model: nvidiaModelFor(options.task ?? "review"),
+      maxTokens: options.maxTokens,
+      temperature: options.temperature,
+      coerce: options.coerce,
+    }),
   stream: streamNvidia,
 };
 
-export const ai: AIProvider = nvidia;
+/** Read per call, so a key added to the environment needs only a restart. */
+function current(): AIProvider {
+  if (process.env["AI_PROVIDER"] === "nvidia") return nvidia;
+  return claude.available() ? claude : nvidia;
+}
+
+export const ai: AIProvider = {
+  get name() {
+    return current().name;
+  },
+  available: () => current().available(),
+  model: (task) => current().model(task),
+  json: (messages, schema, name, options) => current().json(messages, schema, name, options),
+  stream: (messages, options, onToken) => current().stream(messages, options, onToken),
+};

@@ -36,6 +36,7 @@
     "typescript": "^6.0.2"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@aws-sdk/client-polly": "^3.1149.0",
     "@aws-sdk/client-sesv2": "^3.1149.0",
     "@huggingface/tokenizers": "0.2.0",
