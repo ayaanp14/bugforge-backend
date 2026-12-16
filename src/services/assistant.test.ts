@@ -163,6 +163,7 @@ const QUESTIONS: Array<[string, RegExp, string?]> = [
   ["does using the tutor lower my skill score", /Approach, Complexity and Hint count like opening the problem.s hints/],
   ["why is the tutor off on the daily contest problem", /When the tutor is off/],
   ["can the tutor just give me the code", /does not climb, and code is held back below Pseudocode/],
+  ["is there a tutor on sql problems", /Below Skeleton it writes no SQL/],
   // Phase 8: the career section and the tracker.
   ["can recruiters see my skill scores on my profile", /\*\*only if you switch them on\*\*/],
   ["how do I track my job applications", /your own tracker for the jobs and internships you are applying for/],

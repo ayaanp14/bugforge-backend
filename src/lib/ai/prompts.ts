@@ -29,6 +29,8 @@ export const PROMPT_VERSIONS = {
   "design-review": 1,
   // 2026-11-27: "Roast my code" (lib/code-roast) — the review's playful twin, on demand.
   "submission-roast": 1,
+  // 2026-12-16: the tutor on SQL problems (lib/sql-tutor) — the tutor's v3 voice, thinking in rows.
+  "sql-tutor": 1,
 } as const;
 
 export type PromptTask = keyof typeof PROMPT_VERSIONS;

@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import { requireAuth } from "../middleware/auth.js";
-import { executionLimiter } from "../middleware/rate-limit.js";
+import { executionLimiter, rateLimit } from "../middleware/rate-limit.js";
 import { browserCache, SEEDED_CONTENT_MAX_AGE } from "../lib/http-cache.js";
 import { prisma } from "../lib/prisma.js";
 import { nextStreak, solveXp } from "../lib/activity.js";
@@ -12,6 +12,8 @@ import { forgetSqlStanding, SQL_PAGE_SIZE, sqlProblemList, sqlProblemListPage, s
 import { invalidateDashboard } from "../services/dashboard.js";
 import { createNotificationOnce, streakMilestone } from "../services/notifications.js";
 import { rewardReferral } from "../services/referrals.js";
+import { clearSqlTutor, sqlTutorReply, sqlTutorState } from "../services/sql-tutor.js";
+import { TutorError } from "../services/tutor.js";
 
 /**
  * /api/sql — LeetCode-style database problems (lib/sql-problems), judged on
@@ -188,5 +190,92 @@ sqlRouter.post("/:slug/submit", requireAuth, executionLimiter, async (req, res) 
   if (firstSolve && stats) {
     const milestone = streakMilestone(streak.currentStreak);
     if (milestone) createNotificationOnce(userId, milestone).catch((err) => console.error("POST /api/sql/:slug/submit — notification failed:", err));
+  }
+});
+
+// ── The tutor (services/sql-tutor.ts) ─────────────────────────────
+// routes/tutor.ts's protocol on a SQL problem: GET the rung and thread,
+// DELETE the thread (the rung stays), POST one turn as SSE — `rung` on a
+// climb, `token` as the answer is written, then `done` or `error`. A refusal
+// found before anything streams is ordinary JSON with its status.
+
+/** Unlimited by decision, like the other tutors; twenty a minute is a script. */
+const tutorBurst = rateLimit({
+  windowMs: 60_000,
+  max: 20,
+  message: "You are asking very quickly. Give it a moment.",
+  keyOf: (req) => (req as typeof req & { user?: { userId: string } }).user?.userId ?? "anon",
+});
+
+const tutorSlug = (req: Request): string | null => {
+  const slug = String(req.params["slug"] ?? "");
+  return SLUG.test(slug) ? slug : null;
+};
+
+sqlRouter.get("/:slug/tutor", requireAuth, async (req, res) => {
+  const slug = tutorSlug(req);
+  if (!slug) return void res.status(404).json({ error: "There is no SQL problem at this address." });
+  try {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json(await sqlTutorState(req.user!.userId, slug));
+  } catch (err) {
+    if (err instanceof TutorError) return void res.status(err.status).json({ error: err.message });
+    throw err;
+  }
+});
+
+sqlRouter.delete("/:slug/tutor", requireAuth, async (req, res) => {
+  const slug = tutorSlug(req);
+  if (!slug) return void res.status(404).json({ error: "There is no SQL problem at this address." });
+  try {
+    await clearSqlTutor(req.user!.userId, slug);
+    res.status(204).end();
+  } catch (err) {
+    if (err instanceof TutorError) return void res.status(err.status).json({ error: err.message });
+    throw err;
+  }
+});
+
+sqlRouter.post("/:slug/tutor", requireAuth, tutorBurst, async (req, res) => {
+  const slug = tutorSlug(req);
+  if (!slug) return void res.status(404).json({ error: "There is no SQL problem at this address." });
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  // The panel sends its editor buffer as `code`, whatever the subject.
+  const shared = typeof body["code"] === "string" ? body["code"] : null;
+  const ask = {
+    message: typeof body["message"] === "string" ? body["message"] : "",
+    query: shared !== null ? shared.slice(0, MAX_QUERY_CHARS) : null,
+    rung: typeof body["rung"] === "number" ? body["rung"] : null,
+  };
+  let streaming = false;
+  const send = (event: string, data: unknown) => {
+    if (!streaming) {
+      streaming = true;
+      res.status(200);
+      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders();
+    }
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    (res as typeof res & { flush?: () => void }).flush?.();
+  };
+  try {
+    const { turnId, rung } = await sqlTutorReply(
+      req.user!.userId,
+      slug,
+      ask,
+      (r) => send("rung", { rung: r }),
+      (t) => send("token", { t }),
+    );
+    send("done", { turnId, rung });
+    res.end();
+  } catch (err) {
+    const status = err instanceof TutorError ? err.status : 500;
+    const text = err instanceof TutorError ? err.message : "The tutor could not answer — try again.";
+    if (status >= 500) console.error(`[sql-tutor] ${req.user!.userId}:`, (err as Error)?.message);
+    if (!streaming) return void res.status(status).json({ error: text });
+    send("error", { error: text, status });
+    res.end();
   }
 });

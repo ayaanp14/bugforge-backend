@@ -70,6 +70,7 @@ export async function buildAccountExport(userId: string): Promise<Record<string,
     notifications, shareCards, orgs, entries, tournamentSubmissions, campus, events, pushDevices, missionDays, analyses, tutorTurns, simulationRuns,
     bugEngagements, bugAnalyses, jobApplications, bugTutorTurns, honours, cohortMemberships, cohortSessions,
     creditGrants, creditSpends, redemptions, designAttempts, virtualContests, referrals,
+    sqlEngagements, sqlTutorTurns,
   ] = await Promise.all([
     prisma.submission.findMany({
       where, ...newest, orderBy: { submittedAt: "desc" },
@@ -232,6 +233,9 @@ export async function buildAccountExport(userId: string): Promise<Record<string,
     prisma.virtualContest.findMany({ where, ...newest, orderBy: { startedAt: "desc" }, select: { level: true, problemIds: true, startedAt: true, durationMinutes: true, endedAt: true, result: true, performance: true, ratingBefore: true, ratingAfter: true } }),
     // Invite links (services/referrals): the code, the invites sent and the one joined from — no one else's name or address.
     referralExport(userId),
+    // The SQL tutor: how far up its ladder on each problem, and what was asked and answered.
+    prisma.sqlEngagement.findMany({ where, select: { slug: true, tutorRung: true, tutorHintAt: true, tutorSolutionAt: true } }),
+    prisma.sqlTutorTurn.findMany({ where, ...newest, orderBy: { createdAt: "desc" }, select: { slug: true, role: true, rung: true, content: true, createdAt: true } }),
   ]);
 
   return {
@@ -254,7 +258,7 @@ export async function buildAccountExport(userId: string): Promise<Record<string,
       sessionsStarted: cohortSessions.map((s) => ({ cohort: s.cohort.name, problem: s.room.problem.slug, startedAt: s.startedAt })),
     },
     bugHunts: { submissions: bugSubmissions, engagement: bugEngagements, failureAnalyses: bugAnalyses, tutor: bugTutorTurns },
-    sql: { submissions: sqlSubmissions },
+    sql: { submissions: sqlSubmissions, tutorLadder: sqlEngagements, tutor: sqlTutorTurns },
     interviews: { sessions: interviews, saved: savedInterviews, simulations: simulationRuns },
     designPractice: { attempts: designAttempts },
     virtualContests,

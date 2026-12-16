@@ -148,7 +148,7 @@ function group<R, K>(rows: readonly R[], keyOf: (r: R) => K): Map<K, R[]> {
 
 async function loadEvidence(userId: string, cat: Catalogues): Promise<{ items: ItemHistory[]; assessments: AssessmentRecord[]; analyses: Array<{ problemId: string; category: string; at: number }> }> {
   const newest = { take: MAX_ROWS } as const;
-  const [submissions, engagements, bugSubs, sqlSubs, aptitude, sittings, reviews, interviews, bugEngagements, designs, contests, cpCheckpoints] = await Promise.all([
+  const [submissions, engagements, bugSubs, sqlSubs, aptitude, sittings, reviews, interviews, bugEngagements, designs, contests, cpCheckpoints, sqlEngagements] = await Promise.all([
     prisma.submission.findMany({
       where: { userId },
       orderBy: { submittedAt: "desc" },
@@ -227,6 +227,11 @@ async function loadEvidence(userId: string, cat: Catalogues): Promise<{ items: I
       take: 100,
       select: { lessonKey: true, quizCorrect: true, quizTotal: true, quizAt: true, updatedAt: true },
     }),
+    // The SQL tutor's help (services/sql-tutor.ts): only the rows where it gave some.
+    prisma.sqlEngagement.findMany({
+      where: { userId, OR: [{ tutorHintAt: { not: null } }, { tutorSolutionAt: { not: null } }] },
+      select: { slug: true, tutorHintAt: true, tutorSolutionAt: true },
+    }),
   ]);
 
   const items: ItemHistory[] = [];
@@ -281,9 +286,11 @@ async function loadEvidence(userId: string, cat: Catalogues): Promise<{ items: I
     });
   }
 
+  const sqlEngagementOf = new Map(sqlEngagements.map((e) => [e.slug, e]));
   for (const [slug, rows] of group(sqlSubs, (r) => r.slug)) {
     const q = cat.sqlBySlug.get(slug);
     if (!q || !q.skills.length) continue;
+    const e = sqlEngagementOf.get(slug);
     items.push({
       source: "sql",
       id: slug,
@@ -292,6 +299,11 @@ async function loadEvidence(userId: string, cat: Catalogues): Promise<{ items: I
       difficulty: q.difficulty,
       skills: q.skills,
       attempts: rows.map((r): Attempt => ({ at: r.submittedAt.getTime(), outcome: outcomeOf(r.verdict), passRatio: ratio(r.passedCases, r.totalCases) })),
+      // The SQL tutor counts as the help it gave, like the problem tutor. The
+      // Editorial tab is not tracked on SQL problems, so this is the only help
+      // a SQL solve is known to have had.
+      hintsAt: e?.tutorHintAt?.getTime() ?? null,
+      solutionAt: e?.tutorSolutionAt?.getTime() ?? null,
     });
   }
 

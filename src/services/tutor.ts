@@ -61,8 +61,9 @@ const TEMPERATURE = 0.7;
  */
 const lastCodeSeen = new Map<string, string>();
 const LAST_CODE_CAP = 5_000;
-const codeHash = (code: string) => createHash("sha1").update(code.replace(/\r\n?/g, "\n").trim()).digest("hex");
-function noteCodeSeen(key: string, hash: string | null): boolean | null {
+export const codeHash = (code: string) => createHash("sha1").update(code.replace(/\r\n?/g, "\n").trim()).digest("hex");
+/** Records the code a conversation read now; answers whether it differs from the last (null: nothing to compare). Shared with services/sql-tutor.ts. */
+export function noteCodeSeen(key: string, hash: string | null): boolean | null {
   const before = lastCodeSeen.get(key) ?? null;
   lastCodeSeen.delete(key);
   if (hash) {

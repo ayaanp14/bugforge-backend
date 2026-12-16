@@ -140,6 +140,8 @@ model User {
   bugAnalyses           BugSubmissionAnalysis[]
   sqlSubmissions        SqlSubmission[]
   sqlSolves             SqlSolve[]
+  sqlEngagements        SqlEngagement[]
+  sqlTutorTurns         SqlTutorTurn[]
   codeDrafts            CodeDraft[]
   roomsCreated          PairRoom[]
   roomParticipations    RoomParticipant[]
@@ -864,6 +866,39 @@ model SqlSolve {
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, slug])
+}
+
+/// The SQL tutor's standing on one problem (services/sql-tutor.ts): how far
+/// up the ladder (lib/sql-tutor.ts SQL_RUNGS, 0–6) and when it first gave
+/// hint- or solution-level help, which the skill profile folds in like the
+/// problem tutor's. SQL problems are code, not rows, so the key is the slug.
+model SqlEngagement {
+  userId          String
+  slug            String    @db.VarChar(120)
+  openedAt        DateTime  @default(now())
+  tutorRung       Int?
+  tutorHintAt     DateTime?
+  tutorSolutionAt DateTime?
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, slug])
+}
+
+/// The SQL tutor's thread on one problem.
+model SqlTutorTurn {
+  id            String   @id @default(cuid())
+  userId        String
+  slug          String   @db.VarChar(120)
+  /// "student" | "tutor"
+  role          String   @db.VarChar(8)
+  rung          Int
+  content       String   @db.Text
+  model         String?  @db.VarChar(120)
+  promptVersion Int?
+  createdAt     DateTime @default(now())
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, slug, createdAt])
 }
 
 model PairRoom {

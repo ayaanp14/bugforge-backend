@@ -327,9 +327,19 @@ export const looksLikeCode = (line: string) => CODE_LINE.some((re) => re.test(li
  * worked example the panel draws as a card) passes at every rung, a line at a
  * time, and is closed and held from the first line that `looksLikeCode`.
  */
-export function codeGate(rung: number): { push(text: string): string; end(): string } {
+export function codeGate(
+  rung: number,
+  /**
+   * A second subject's own sense of code — the SQL tutor's query lines in an
+   * example card (lib/sql-tutor.ts) — and the line said in place of a held block.
+   */
+  opts: { isCode?: (line: string) => boolean; heldBack?: string } = {},
+): { push(text: string): string; end(): string } {
   const policy = RUNGS[rungOf(rung)]!.code;
   if (policy === "code") return { push: (t) => t, end: () => "" };
+  const extra = opts.isCode;
+  const isCode = extra ? (l: string) => looksLikeCode(l) || extra(l) : looksLikeCode;
+  const held = opts.heldBack ?? HELD_BACK;
 
   let lineStart: string | null = ""; // the current line while it could still open a fence
   // "example": a worked-example block, let out a whole line at a time so each
@@ -352,9 +362,9 @@ export function codeGate(rung: number): { push(text: string): string; end(): str
           out += `${fenceLine}\n`;
           fence = "none";
           lineStart = "";
-        } else if (looksLikeCode(fenceLine)) {
+        } else if (isCode(fenceLine)) {
           // Close the card at what was fine so far; the rest of the block is held.
-          out += `\`\`\`\n${HELD_BACK}\n`;
+          out += `\`\`\`\n${held}\n`;
           fence = "held";
         } else {
           out += `${fenceLine}\n`;
@@ -390,7 +400,7 @@ export function codeGate(rung: number): { push(text: string): string; end(): str
             out += lineStart;
             fence = "shown";
           } else {
-            out += `${HELD_BACK}\n`;
+            out += `${held}\n`;
             fence = "held";
           }
           lineStart = null;
@@ -420,10 +430,10 @@ export function codeGate(rung: number): { push(text: string): string; end(): str
     if (fence === "example") {
       const last = fenceLine;
       fenceLine = "";
-      return last && !/^ {0,3}```\s*$/.test(last) && looksLikeCode(last) ? `\`\`\`\n${HELD_BACK}` : last;
+      return last && !/^ {0,3}```\s*$/.test(last) && isCode(last) ? `\`\`\`\n${held}` : last;
     }
     if (fence === "none" && lineStart) {
-      const rest = opens(lineStart) ? HELD_BACK : lineStart;
+      const rest = opens(lineStart) ? held : lineStart;
       lineStart = "";
       return rest;
     }
