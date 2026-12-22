@@ -70,7 +70,7 @@ export async function buildAccountExport(userId: string): Promise<Record<string,
     notifications, shareCards, orgs, entries, tournamentSubmissions, campus, events, pushDevices, missionDays, analyses, tutorTurns, simulationRuns,
     bugEngagements, bugAnalyses, jobApplications, bugTutorTurns, honours, cohortMemberships, cohortSessions,
     creditGrants, creditSpends, redemptions, designAttempts, virtualContests, referrals,
-    sqlEngagements, sqlTutorTurns,
+    sqlEngagements, sqlTutorTurns, driveRequests,
   ] = await Promise.all([
     prisma.submission.findMany({
       where, ...newest, orderBy: { submittedAt: "desc" },
@@ -236,6 +236,13 @@ export async function buildAccountExport(userId: string): Promise<Record<string,
     // The SQL tutor: how far up its ladder on each problem, and what was asked and answered.
     prisma.sqlEngagement.findMany({ where, select: { slug: true, tutorRung: true, tutorHintAt: true, tutorSolutionAt: true } }),
     prisma.sqlTutorTurn.findMany({ where, ...newest, orderBy: { createdAt: "desc" }, select: { slug: true, role: true, rung: true, content: true, createdAt: true } }),
+    // Mock drives asked for on /colleges from this account's address (the form needs no account, so the address is the only link).
+    profile.email
+      ? prisma.collegeRequest.findMany({
+          where: { email: profile.email.toLowerCase() }, ...newest, orderBy: { createdAt: "desc" },
+          select: { name: true, email: true, college: true, designation: true, phone: true, city: true, students: true, preferredWeek: true, note: true, updatesText: true, updatesAt: true, status: true, createdAt: true },
+        })
+      : [],
   ]);
 
   return {
@@ -288,6 +295,7 @@ export async function buildAccountExport(userId: string): Promise<Record<string,
     shareCards,
     battles: { organizations: orgs, entries, submissions: tournamentSubmissions },
     campusAmbassador: campus,
+    collegeDriveRequests: driveRequests,
     activity: events,
   };
 }
@@ -319,6 +327,8 @@ export async function deleteAccount(userId: string): Promise<boolean> {
     // Ids without a relation, so nothing cascades to them.
     prisma.appEvent.deleteMany({ where: { userId } }),
     prisma.errorReport.updateMany({ where: { userId }, data: { userId: null } }),
+    // A college's drive request carries no account, only an address.
+    ...(user.email ? [prisma.collegeRequest.deleteMany({ where: { email: user.email } })] : []),
     // An ambassador application names the person; one sent signed out is matched by address.
     prisma.campusAmbassador.deleteMany({ where: user.email ? { OR: [{ userId }, { email: user.email }] } : { userId } }),
     // Everything else cascades from the row (schema.prisma). Pair rooms,

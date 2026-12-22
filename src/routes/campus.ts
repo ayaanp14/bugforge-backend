@@ -4,13 +4,14 @@ import { adminEmails, optionalAuth } from "../middleware/auth.js";
 import { ownerEmails } from "../lib/plans.js";
 import { publicFormLimiter } from "../middleware/rate-limit.js";
 import { BOT_SIGNAL_ERROR, botSignal } from "../lib/bot-check.js";
-import { CAMPUS_APPLIED, createNotification, createNotificationOnce } from "../services/notifications.js";
+import { CAMPUS_APPLIED, createNotification, createNotificationOnce, type NotificationInput } from "../services/notifications.js";
 import { sendTransactional } from "../lib/mail.js";
 import { campusApplicationMail, campusApplicationNotice, type CampusApplication } from "../lib/campus-application-mail.js";
 import { FRONTEND_URL } from "../lib/sites.js";
+import { collegeRequestMail, collegeRequestNotice, parseCollegeRequest } from "../lib/college-request.js";
 
 /**
- * Campus ambassador applications.
+ * Campus ambassador applications, and colleges asking for a mock drive.
  *
  * Open to signed-out visitors: the programme is advertised on the landing page,
  * and asking someone to create an account before they can express interest
@@ -23,16 +24,15 @@ const router = Router();
 /**
  * A bell notice (and a push, lib/push.ts) on every account that may open the
  * admin panel — ADMIN_EMAIL and the owners, the same list isAdminEmail reads.
- * Never throws: the application is saved whatever happens here.
+ * Never throws: the row is saved whatever happens here.
  */
-async function notifyAdmins(app: CampusApplication, applicationId: string): Promise<void> {
+async function notifyAdmins(notice: NotificationInput): Promise<void> {
   try {
     const emails = [...new Set([...adminEmails(), ...ownerEmails()])];
     const admins = await prisma.user.findMany({ where: { email: { in: emails } }, select: { id: true } });
-    const notice = campusApplicationNotice(app, applicationId);
     await Promise.all(admins.map((admin) => createNotification(admin.id, notice)));
   } catch (err) {
-    console.error(`[campus] could not notify the admins of application ${applicationId}:`, (err as Error).message);
+    console.error(`[campus] could not notify the admins (${notice.type}):`, (err as Error).message);
   }
 }
 
@@ -151,7 +151,7 @@ router.post("/apply", publicFormLimiter, optionalAuth, async (req: any, res) => 
     void sendTransactional(campusApplicationMail(application, `${FRONTEND_URL}/admin?tab=ambassadors`)).then((sent) => {
       if (!sent) console.error(`[campus] the mail for application ${application.id} was not sent; it is in the admin panel`);
     });
-    void notifyAdmins(application, application.id);
+    void notifyAdmins(campusApplicationNotice(application, application.id));
 
     res.status(201).json({
       success: true,
@@ -161,6 +161,47 @@ router.post("/apply", publicFormLimiter, optionalAuth, async (req: any, res) => 
   } catch (error: any) {
     console.error("[campus] application failed:", error?.message);
     res.status(500).json({ error: "Could not submit your application. Please try again." });
+  }
+});
+
+/**
+ * @route   POST /api/campus/drive-request
+ * @desc    A college asks for a free placement mock drive (/colleges)
+ * @access  Public (platform-signed)
+ */
+router.post("/drive-request", publicFormLimiter, async (req, res) => {
+  try {
+    const bot = botSignal(req.body && typeof req.body === "object" ? req.body : {});
+    if (bot) {
+      console.warn(`[bot-check] college request refused: ${bot}`);
+      return res.status(400).json({ error: BOT_SIGNAL_ERROR[bot] });
+    }
+    const parsed = parseCollegeRequest(req.body);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const request = parsed.value;
+
+    // One waiting request per address: a second press is not a second drive.
+    // Once we have answered it the same office may ask again next term.
+    const waiting = await prisma.collegeRequest.findFirst({ where: { email: request.email, status: "new" }, select: { id: true } });
+    if (waiting) {
+      return res.status(409).json({ error: "We already have a request from this email and will reply to it. To change something, write to admin@codekairo.com." });
+    }
+
+    const { id } = await prisma.collegeRequest.create({
+      data: { ...request, updatesAt: request.updatesText ? new Date() : null },
+      select: { id: true },
+    });
+
+    // Neither is awaited: the row is saved, and the admin panel shows it whatever these do.
+    void sendTransactional(collegeRequestMail(request, `${FRONTEND_URL}/admin?tab=colleges`)).then((sent) => {
+      if (!sent) console.error(`[campus] the mail for college request ${id} was not sent; it is in the admin panel`);
+    });
+    void notifyAdmins(collegeRequestNotice(request, id));
+
+    return res.status(201).json({ success: true });
+  } catch (error) {
+    console.error("[campus] college request failed:", (error as Error)?.message);
+    return res.status(500).json({ error: "Could not send your request. Please try again." });
   }
 });
 

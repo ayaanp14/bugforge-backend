@@ -109,6 +109,7 @@ const QUESTIONS: Array<[string, RegExp, string?]> = [
   ["who gets credit when we submit in a pair room", /Submissions credit the host/],
   ["how do I contact support about a refund", /support@codekairo\.com/],
   ["how can I host a coding contest for my college", /create an \*\*organization\*\*/],
+  ["I am a placement officer, can you run a mock drive for our students", /can ask the team to help run a free mock drive/],
   ["how is penalty time counted in an ICPC style contest", /20 per rejected attempt/],
   ["can I delete or edit my tournament on battles after publishing", /\*\*deleted until it starts\*\*/],
   ["what are the ranks", /Novice\*\* 0–99/],

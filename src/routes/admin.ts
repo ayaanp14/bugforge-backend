@@ -14,6 +14,7 @@ import { goalFilterWhere, isGoalFilter, onboardingDetail, onboardingReport, onbo
 import { invalidateProblem } from "./problems.js";
 import { emailEnabled } from "../lib/email.js";
 import { applicantLink } from "../lib/campus-application-mail.js";
+import { COLLEGE_STATUSES, isCollegeStatus } from "../lib/college-request.js";
 
 /**
  * The admin panel's API: what the creator needs to run the product from a
@@ -603,6 +604,58 @@ router.patch("/ambassadors/:id", async (req, res) => {
   const { count } = await prisma.campusAmbassador.updateMany({ where: { id }, data: { status } });
   if (count === 0) {
     res.status(404).json({ error: "Application not found" });
+    return;
+  }
+  res.json({ id, status });
+});
+
+/* ── colleges asking for a mock drive ──────────────────────────────── */
+
+// GET /api/admin/colleges?status=all|new|contacted|…&q=&page=1 — waiting ones oldest first.
+router.get("/colleges", async (req, res) => {
+  const q = termArg(req.query["q"]);
+  const status = isCollegeStatus(req.query["status"]) ? req.query["status"] : null;
+  const page = intArg(req.query["page"], 1, 1, 1000);
+  const take = 50;
+  const where = {
+    ...(q ? { OR: [{ name: { contains: q } }, { email: { contains: q } }, { college: { contains: q } }] } : {}),
+    ...(status ? { status } : {}),
+  };
+  const [total, requests, counts, optedIn] = await Promise.all([
+    prisma.collegeRequest.count({ where }),
+    prisma.collegeRequest.findMany({ where, orderBy: { createdAt: status === "new" ? "asc" : "desc" }, skip: (page - 1) * take, take }),
+    prisma.collegeRequest.groupBy({ by: ["status"], _count: { _all: true } }),
+    prisma.collegeRequest.findMany({ where: OPTED_IN, distinct: ["email"], select: { email: true } }),
+  ]);
+  res.json({ total, page, pageSize: take, counts: Object.fromEntries(counts.map((c) => [c.status, c._count._all])), optedIn: optedIn.length, requests });
+});
+
+/** Ticked the updates box, and has not told us no since. */
+const OPTED_IN = { updatesAt: { not: null }, status: { not: "declined" } };
+
+// GET /api/admin/colleges/opted-in — the only college list that may be mailed in
+// bulk (and through SES): one row per address, with when and to what they agreed.
+router.get("/colleges/opted-in", async (_req, res) => {
+  const rows = await prisma.collegeRequest.findMany({
+    where: OPTED_IN,
+    distinct: ["email"],
+    orderBy: { createdAt: "desc" },
+    select: { email: true, name: true, college: true, updatesAt: true, updatesText: true },
+  });
+  res.json({ rows });
+});
+
+// PATCH /api/admin/colleges/:id — { status }. Records where it stands; it mails no one.
+router.patch("/colleges/:id", async (req, res) => {
+  const status = (req.body as { status?: unknown })?.status;
+  if (!isCollegeStatus(status)) {
+    res.status(400).json({ error: `status must be one of: ${COLLEGE_STATUSES.join(", ")}` });
+    return;
+  }
+  const id = String(req.params["id"]);
+  const { count } = await prisma.collegeRequest.updateMany({ where: { id }, data: { status } });
+  if (count === 0) {
+    res.status(404).json({ error: "Request not found" });
     return;
   }
   res.json({ id, status });

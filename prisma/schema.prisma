@@ -1207,6 +1207,33 @@ model PaymentOrder {
   @@index([userId, createdAt])
 }
 
+/// A college asking for a free placement mock drive (the /colleges form,
+/// lib/college-request.ts). Open to signed-out visitors, so nothing here is
+/// tied to an account; an account's export and deletion match it by address.
+model CollegeRequest {
+  id            String    @id @default(cuid())
+  name          String    @db.VarChar(120)
+  email         String    @db.VarChar(254)
+  college       String    @db.VarChar(200)
+  designation   String?   @db.VarChar(120)
+  phone         String?   @db.VarChar(32)
+  city          String?   @db.VarChar(120)
+  students      Int?
+  preferredWeek String?   @db.VarChar(120)
+  note          String?   @db.Text
+  /// The opt-in to email updates: the sentence as the page showed it, and when
+  /// it was ticked. Null = not asked for; only rows with it may be mailed in bulk.
+  updatesText   String?   @db.VarChar(400)
+  updatesAt     DateTime?
+  /// "new" | "contacted" | "scheduled" | "done" | "declined"
+  status        String    @default("new") @db.VarChar(16)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([email])
+}
+
 /// An application to run CodeKairo on a campus.
 ///
 /// Deliberately not related to `User`: people apply before they have an

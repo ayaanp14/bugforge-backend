@@ -66,6 +66,8 @@ const PUSHED: RegExp[] = [
   /^referral_(joined|rewarded):/,
   // A new campus-ambassador application, to the admin accounts (routes/campus.ts).
   /^campus_application:/,
+  // A college asking for a mock drive, to the same accounts.
+  /^college_request:/,
 ];
 
 export const isPushed = (type: string): boolean => PUSHED.some((re) => re.test(type));

@@ -180,6 +180,8 @@ const ALIASES: Record<string, string[]> = {
   versu: ["duel"],
   "1v1": ["duel"],
   compete: ["duel", "contest", "leaderboard"],
+  // Hosting a contest is an organization and its tournament (CodeKairo Battles).
+  host: ["tournament", "organization"],
   cheat: ["strike", "disqualified"],
   screenshot: ["strike", "capture"],
   copy: ["clipboard", "strike"],
