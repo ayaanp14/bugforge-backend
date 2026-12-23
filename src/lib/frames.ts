@@ -126,6 +126,7 @@ export const frameGrantName = (kind: string): string | null => Object.values(HON
  * goal.
  */
 export const LIMITED_FRAMES = [
+  { id: "christmas-2026", name: "Christmas 2026", how: "Solve a coding or SQL problem between 23 and 29 December 2026.", from: "2026-12-23", to: "2026-12-29" },
   { id: "newyear-2027", name: "New Year 2027", how: "Solve a coding or SQL problem between 1 and 7 January 2027.", from: "2027-01-01", to: "2027-01-07" },
 ] as const;
 export type LimitedFrame = (typeof LIMITED_FRAMES)[number];

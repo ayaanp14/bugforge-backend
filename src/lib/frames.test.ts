@@ -60,7 +60,7 @@ test("the ids the client draws, pinned", () => {
   assert.deepEqual(Object.keys(HONOUR_FRAMES), ["founding", "diwali-2026", "ambassador", "champion", "contributor"]);
   assert.deepEqual(FRAME_GRANT_KINDS, ["frame_ambassador", "frame_champion", "frame_contributor"]);
   assert.deepEqual(FRAME_GOODIES.map((g) => g.id), ["goodies-orbit", "goodies-eclipse"]);
-  assert.deepEqual(LIMITED_FRAMES.map((l) => l.id), ["newyear-2027"]);
+  assert.deepEqual(LIMITED_FRAMES.map((l) => l.id), ["christmas-2026", "newyear-2027"]);
   assert.equal(UNASSISTED_HARD, 25);
   assert.equal(KATA_MONTH_SOLVES, 20);
   // Every id fits the column and the id grammar the wear route accepts.
@@ -150,10 +150,17 @@ test("a limited edition: a goal until its window shuts, then only for those who 
   assert.ok(!ids(nothing, after).includes("newyear-2027"));
   assert.equal(card(facts({ limited: ["newyear-2027"] }), "newyear-2027", after)?.earned, true);
   // The window is IST days: it opens at 18:30 UTC the evening before.
-  const l = LIMITED_FRAMES[0];
+  const l = LIMITED_FRAMES.find((f) => f.id === "newyear-2027")!;
   assert.equal(limitedWindow(l, new Date("2026-12-31T18:29:59Z")).started, false);
   assert.equal(limitedWindow(l, new Date("2026-12-31T18:30:00Z")).open, true);
   assert.equal(limitedWindow(l, new Date("2027-01-07T18:30:00Z")).open, false);
+  // Christmas week: 23–29 December, gone from the picker on the 30th unless earned.
+  assert.ok(ids(nothing, new Date("2026-12-24T06:00:00Z")).includes("christmas-2026"));
+  assert.ok(!ids(nothing, new Date("2026-12-30T06:00:00Z")).includes("christmas-2026"));
+  assert.equal(card(facts({ limited: ["christmas-2026"] }), "christmas-2026", after)?.earned, true);
+  const xmas = LIMITED_FRAMES.find((f) => f.id === "christmas-2026")!;
+  assert.equal(limitedWindow(xmas, new Date("2026-12-22T18:30:00Z")).open, true);
+  assert.equal(limitedWindow(xmas, new Date("2026-12-29T18:30:00Z")).open, false);
 });
 
 test("goodies frames are owned by purchase", () => {
