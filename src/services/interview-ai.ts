@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { prettyLabel } from "../lib/interview-labels.js";
+import { BACKUP_MODELS, ModelFallback } from "../lib/model-fallback.js";
 import { RESUME_ROUND, resumeSection } from "../lib/resume-interview.js";
+import { reportError } from "../lib/telemetry.js";
 import { interviewGrounding, referenceFor } from "./interview-grounding.js";
 
 /**
@@ -25,12 +27,13 @@ import { interviewGrounding, referenceFor } from "./interview-grounding.js";
  * `openai` SDK used to speak for us — but a whole vendor SDK for a single POST
  * was misleading about who we talk to and gave us no control over the one thing
  * that matters here, which is how long we are willing to wait. It is a `fetch`
- * now: no SDK, no second provider, no fallback chain.
+ * now: no SDK and no second provider. The one fallback is to another Nemotron,
+ * when NVIDIA has withdrawn the configured one (lib/model-fallback).
  *
- * Models are namespaced: `nvidia/nemotron-3-super-120b-a12b`.
+ * Models are namespaced: `nvidia/nemotron-3.5-super-vl-120b-a12b`.
  */
 const BASE_URL = process.env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1";
-const MODEL = process.env.INTERVIEW_MODEL || "nvidia/nemotron-3-super-120b-a12b";
+const MODEL = process.env.INTERVIEW_MODEL || BACKUP_MODELS[0]!;
 
 /**
  * The model that writes questions, which is the only model on the critical
@@ -49,6 +52,18 @@ const MODEL = process.env.INTERVIEW_MODEL || "nvidia/nemotron-3-super-120b-a12b"
  * unchanged — set INTERVIEW_QUESTION_MODEL to split them.
  */
 const QUESTION_MODEL = process.env.INTERVIEW_QUESTION_MODEL || MODEL;
+
+/**
+ * Every call goes through this, so a model NVIDIA withdraws costs one refused
+ * request an hour instead of every interview. It is reported to the admin
+ * panel: the request itself now succeeds, so nothing else would say that the
+ * configured model needs changing.
+ */
+const models = new ModelFallback(BACKUP_MODELS, (model, error) => {
+  const message = `Interview model ${model} is no longer served; using a backup. Change INTERVIEW_MODEL / INTERVIEW_QUESTION_MODEL. ${(error as Error).message}`;
+  console.error(`[interview] ${message}`);
+  reportError({ source: "api", kind: "model", message });
+});
 
 /**
  * Nemotron decodes at roughly twenty tokens a second on the free tier, so a
@@ -752,6 +767,20 @@ export function unfence(text: string) {
  * instead of becoming a fabricated score.
  */
 async function ask<S extends z.ZodType>(
+  messages: InputItem[],
+  schema: S,
+  name: string,
+  maxTokens = MAX_OUTPUT_TOKENS,
+  model: string = MODEL,
+  ...rest: AskRest
+): Promise<{ parsed: z.infer<S>; usage: Usage }> {
+  return models.run([model, MODEL], (served) => askModel(messages, schema, name, maxTokens, served, ...rest));
+}
+
+type AskRest = [hedge?: boolean, structuredOverride?: boolean, coerce?: (raw: unknown) => unknown, temperature?: number];
+
+/** `ask` on exactly one model. */
+async function askModel<S extends z.ZodType>(
   messages: InputItem[],
   schema: S,
   name: string,

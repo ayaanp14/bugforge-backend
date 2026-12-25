@@ -2,7 +2,7 @@ import { Router } from "express";
 import { optionalAuth } from "../middleware/auth.js";
 import { rateLimit } from "../middleware/rate-limit.js";
 import { isAutomatedAgent } from "../lib/automated-agent.js";
-import { parseClientError, parseEvents, recordEvents, reportError } from "../lib/telemetry.js";
+import { isClientNoise, parseClientError, parseEvents, recordEvents, reportError } from "../lib/telemetry.js";
 
 /**
  * Where the SPA and the app send what happened to them.
@@ -37,8 +37,8 @@ router.post("/", ingestLimiter, optionalAuth, (req, res) => {
   // A rendering crawler runs the SPA and reports page views like a reader;
   // they were ~98% of the table (lib/automated-agent.ts). Answered the same
   // way, so nothing about the response changes for it. Errors below are
-  // still taken from crawlers: a page that crashes in Googlebot's renderer
-  // is a page that does not get indexed.
+  // still taken from crawlers, all but failed chunks (isClientNoise): a page
+  // that crashes in Googlebot's renderer is a page that does not get indexed.
   if (isAutomatedAgent(req.headers["user-agent"])) return;
   recordEvents(parseEvents(req.body), { userId: req.user?.userId ?? null, platform: platformOf(req.body) });
 });
@@ -51,7 +51,7 @@ router.post("/errors", ingestLimiter, optionalAuth, (req, res) => {
     source: platformOf(req.body),
   });
   res.status(204).end();
-  if (input) reportError(input);
+  if (input && !isClientNoise(input, isAutomatedAgent(req.headers["user-agent"]))) reportError(input);
 });
 
 export default router;

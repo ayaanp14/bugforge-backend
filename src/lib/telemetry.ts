@@ -162,7 +162,8 @@ export function describeError(err: unknown): { message: string; stack: string | 
  * edit each one to also call reportError, the response is watched for a 5xx
  * status and the *log line the route already writes* is read back from a
  * per-request store: the first `Error` passed to console.error during the
- * request is the one to attach. AsyncLocalStorage follows the request through
+ * request is the one to attach, or the whole line when the route logged only
+ * `error.message`. AsyncLocalStorage follows the request through
  * every await, so a log from deep inside a service still lands on the right
  * response.
  */
@@ -174,7 +175,17 @@ const scope = new AsyncLocalStorage<RequestScope>();
 
 let consoleHooked = false;
 
-/** Keep the first Error argument of a console.error call inside the current request. */
+/**
+ * What a console.error call says went wrong: its first Error, or else all of
+ * its strings. Only the first string was kept until 2026-12-26, and a route
+ * logging `("Error starting interview session:", error?.message)` then filed
+ * the label without the cause — a withdrawn model read as an empty message.
+ */
+export function loggedError(args: unknown[]): unknown {
+  return args.find((a) => a instanceof Error) ?? (args.filter((a) => typeof a === "string" && a.length > 0).join(" ") || undefined);
+}
+
+/** Keep the first error logged with console.error inside the current request. */
 function hookConsoleError(): void {
   if (consoleHooked) return;
   consoleHooked = true;
@@ -182,7 +193,7 @@ function hookConsoleError(): void {
   console.error = (...args: unknown[]) => {
     const store = scope.getStore();
     if (store && store.error === undefined) {
-      const thrown = args.find((a) => a instanceof Error) ?? args.find((a) => typeof a === "string" && a.length > 0);
+      const thrown = loggedError(args);
       if (thrown !== undefined) store.error = thrown;
     }
     original(...args);
@@ -256,6 +267,22 @@ export function parseClientError(
     userAgent: ctx.userAgent,
     meta: Object.keys(meta).length > 0 ? meta : null,
   };
+}
+
+/**
+ * Reports nobody can act on, dropped at the ingest.
+ *
+ *  - A crawler that could not load a chunk. Renderers skip files to save
+ *    their budget: Baidu's sent about nine in ten of the 744 such reports on
+ *    file by 2026-12-26, for chunks that were being served, and buried two real
+ *    outages. A person whose chunk fails still reports it, and a crash
+ *    (render, window) is still taken from a crawler, because a page that
+ *    crashes in Googlebot's renderer does not get indexed.
+ *  - "Object Not Found Matching Id": thrown by the browser Outlook's link
+ *    scanner opens mailed links in, never by this site.
+ */
+export function isClientNoise(input: Pick<ErrorInput, "kind" | "message">, automated: boolean): boolean {
+  return (automated && input.kind === "chunk") || /^Object Not Found Matching Id:\d+/i.test(input.message);
 }
 
 /* ── product events ────────────────────────────────────────────────── */

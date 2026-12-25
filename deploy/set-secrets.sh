@@ -105,7 +105,7 @@ ask_plain GOOGLE_CLIENT_ID   "Google OAuth client ID (rotation does not change i
 ask_plain CASHFREE_APP_ID    "Cashfree app id"
 ask_plain CASHFREE_ENV       "sandbox or production - must match the keys above"
 ask_plain NVIDIA_BASE_URL    "e.g. https://integrate.api.nvidia.com/v1"
-ask_plain INTERVIEW_MODEL    "e.g. nvidia/nemotron-3-super-120b-a12b"
+ask_plain INTERVIEW_MODEL    "e.g. nvidia/nemotron-3.5-super-vl-120b-a12b"
 ask_plain MAIL_REPLY_TO      "the published support inbox"
 ask_plain OWNER_EMAILS       "comma-separated; these accounts bypass every quota"
 ask_plain INSTAGRAM_USER_ID  "daily videos: the Instagram account's id (17841...), or Enter to skip"

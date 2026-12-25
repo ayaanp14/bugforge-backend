@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { fingerprintOf, normaliseMessage, parseClientError, parseEvents } from "./telemetry.js";
+import { fingerprintOf, isClientNoise, loggedError, normaliseMessage, parseClientError, parseEvents } from "./telemetry.js";
 
 describe("error fingerprinting", () => {
   it("strips the parts of a message that vary per occurrence", () => {
@@ -47,6 +47,29 @@ describe("client error parsing", () => {
     assert.equal(parsed?.message.length, 2000);
     assert.equal(parsed?.stack?.length, 8000);
     assert.equal(parsed?.meta, null);
+  });
+});
+
+describe("what a logged error keeps", () => {
+  it("prefers the Error, and otherwise keeps the cause beside the label", () => {
+    const error = new Error("boom");
+    assert.equal(loggedError(["label:", error]), error);
+    assert.equal(loggedError(["Error starting interview session:", "Interview provider 404"]), "Error starting interview session: Interview provider 404");
+    assert.equal(loggedError(["label:", undefined]), "label:");
+    assert.equal(loggedError([{ a: 1 }]), undefined);
+  });
+});
+
+describe("client noise", () => {
+  it("drops a crawler's failed chunk, never a person's and never a crash", () => {
+    const chunk = { kind: "chunk", message: "Failed to fetch dynamically imported module: x" };
+    assert.equal(isClientNoise(chunk, true), true);
+    assert.equal(isClientNoise(chunk, false), false);
+    assert.equal(isClientNoise({ kind: "render", message: "x is undefined" }, true), false);
+  });
+
+  it("drops the mail link scanner's own error", () => {
+    assert.equal(isClientNoise({ kind: "rejection", message: "Object Not Found Matching Id:5, MethodName:update, ParamCount:4" }, false), true);
   });
 });
 
