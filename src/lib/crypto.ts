@@ -44,11 +44,27 @@ export function isTimestampFresh(timestamp: string): boolean {
   return !Number.isNaN(requestTime) && Math.abs(Date.now() - requestTime) <= SIGNATURE_WINDOW_MS;
 }
 
-/** Verifies a signature and its timestamp. */
+/**
+ * Whether a request may only read. Its timestamp is signed but not held to
+ * the window: Googlebot's renderer runs on a clock hours behind (3–20 h on
+ * 24–25 Dec 2026), so every content read of a page it rendered was a 403.
+ * The client's re-sync and second try did not save it: of 72 such refusals
+ * in the access log 4 were followed by a 200, and Google indexed — then
+ * dropped — pages whose only words were "Could not load this problem". A
+ * replayed read gives its sender nothing the route would not have given
+ * them anyway: the key is in the public bundle, and an account's own data
+ * still needs its session.
+ */
+export function isReadMethod(method: string): boolean {
+  const m = method.toUpperCase();
+  return m === "GET" || m === "HEAD";
+}
+
+/** Verifies a signature and, for anything that can write, its timestamp. */
 export function verifySignature(signature: string, method: string, path: string, timestamp: string): boolean {
-  // A signature is only good for a short window, so one captured from a log
-  // cannot be replayed indefinitely.
-  if (!isTimestampFresh(timestamp)) {
+  // A write's signature is only good for a short window, so one captured
+  // from a log cannot be replayed indefinitely.
+  if (!isReadMethod(method) && !isTimestampFresh(timestamp)) {
     console.warn("Signature verification failed: timestamp expired or invalid");
     return false;
   }
