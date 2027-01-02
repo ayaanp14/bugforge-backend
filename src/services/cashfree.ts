@@ -46,6 +46,19 @@ export function isConfigured(): boolean {
   return Boolean(process.env["CASHFREE_APP_ID"] && secretKey());
 }
 
+/**
+ * Where Cashfree posts an order's webhook, sent with every order. The
+ * dashboard's only endpoint is NOTIFY_URL — "the url you send in order_meta" —
+ * so an order without one is never announced, and a buyer who paid and closed
+ * the tab before the return URL got nothing (found 2027-01-02: no order had
+ * ever carried it). Only https: Cashfree cannot call localhost, where /verify
+ * confirms the order instead.
+ */
+export function webhookUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const origin = env["BACKEND_PUBLIC_URL"] || (env["NODE_ENV"] === "production" ? "https://api.codekairo.com" : "");
+  return origin.startsWith("https://") ? `${origin.replace(/\/+$/, "")}/api/billing/webhook` : undefined;
+}
+
 /** Raised with a message the buyer is allowed to read verbatim. */
 export class PaymentsUnavailable extends Error {
   readonly userFacing = true;

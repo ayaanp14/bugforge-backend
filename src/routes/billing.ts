@@ -27,6 +27,7 @@ import {
   parseWebhook,
   PaymentsUnavailable,
   verifyWebhook,
+  webhookUrl,
 } from "../services/cashfree.js";
 
 /**
@@ -199,6 +200,7 @@ router.post("/checkout", requireAuth, async (req: any, res) => {
       currency: "INR",
       customer: { id: user.id, name: user.name, email: user.email, phone: null },
       returnUrl: urls?.returnUrl ?? `${FRONTEND_URL}/pricing?order=${orderId}`,
+      notifyUrl: webhookUrl(),
     });
 
     await prisma.paymentOrder.update({
