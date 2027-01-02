@@ -318,26 +318,28 @@ export function isOwnerEmail(email: string | null | undefined, env: NodeJS.Proce
  * ladder: every limit on every plan is lifted. Checkout stays open (since
  * 2026-10-12): a plan bought now runs from its payment like any other.
  *
- * Decided on 2026-10-01 — everything free for every user until 1 January.
+ * Decided on 2026-10-01 — everything free for every user until 1 January;
+ * extended on 2027-01-02 to the end of 10 January as a New Year gift.
  * The plans stay listed (the pricing page shows what each will cost after
  * the date) but activePlan() in services/entitlements hands every quota
  * check the lifted entitlements. A subscription bought before the period
  * keeps its row and resumes as bought when the period ends.
  *
- * Midnight IST, the product calendar (lib/clock.ts): "until 1 January"
- * means the Indian 1 January, not 05:30 that morning. The same instant is
+ * IST, the product calendar (lib/clock.ts): "until 10 January" includes the
+ * whole of the Indian 10 January, so the instant is that day's last
+ * millisecond and the label reads the day itself. The same instant is
  * written in frontend/src/content/free-for-all.ts for the copy that is
  * baked at build time (FAQ, feature guide, meta description); the pricing
  * page and the interview lobby read it from /api/billing instead.
  */
-export const FREE_FOR_ALL_UNTIL = new Date("2027-01-01T00:00:00+05:30");
+export const FREE_FOR_ALL_UNTIL = new Date("2027-01-10T23:59:59.999+05:30");
 
 export interface FreeForAll {
   /** Whether the period is running at the instant asked about. */
   active: boolean;
   /** When it ends, ISO 8601 — the client formats it. */
   until: string;
-  /** The end as people read it: "1 January 2027". */
+  /** The end as people read it: "10 January 2027". */
   untilLabel: string;
 }
 

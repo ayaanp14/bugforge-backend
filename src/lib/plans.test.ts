@@ -249,20 +249,20 @@ describe("owner accounts", () => {
 });
 
 describe("free-for-all period", () => {
-  const before = new Date("2026-12-31T23:59:59+05:30");
-  const at = new Date("2027-01-01T00:00:00+05:30");
+  const before = new Date("2027-01-10T23:59:59+05:30");
+  const at = new Date("2027-01-11T00:00:00+05:30");
 
-  it("runs until midnight IST on 1 January 2027 and not a second longer", () => {
+  it("runs through 10 January 2027 in India and not a second longer", () => {
     assert.equal(freeForAll(before).active, true);
     assert.equal(freeForAll(at).active, false);
     assert.equal(freeForAll(new Date("2026-10-01T00:00:00Z")).active, true);
     // Midnight in India is still the previous evening in UTC: the instant is the Indian one.
-    assert.equal(FREE_FOR_ALL_UNTIL.toISOString(), "2026-12-31T18:30:00.000Z");
+    assert.equal(FREE_FOR_ALL_UNTIL.toISOString(), "2027-01-10T18:29:59.999Z");
     assert.equal(freeForAll(before).until, FREE_FOR_ALL_UNTIL.toISOString());
   });
 
   it("names the date the way it is read in India", () => {
-    assert.equal(freeForAll(before).untilLabel, "1 January 2027");
+    assert.equal(freeForAll(before).untilLabel, "10 January 2027");
   });
 
   it("lifts every limit on every listed plan while it runs, keeping the plan's identity and prices", () => {

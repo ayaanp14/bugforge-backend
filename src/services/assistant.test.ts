@@ -239,7 +239,7 @@ test("follow-ups are told apart from new questions", () => {
 // skipped once the period is over, when the paragraph is gone by design.
 test("\"is everything free right now\" is handed the free-for-all paragraph while it runs", { skip: !freeForAll().active && "the free-for-all period is over" }, () => {
   for (const q of ["is everything free right now", "why is the pro plan free", "can I buy a plan", "when does the free period end"]) {
-    assert.match(briefingFor(q), /Free for everyone until 1 January 2027/, q);
+    assert.match(briefingFor(q), /Free for everyone until 10 January 2027/, q);
   }
 });
 
